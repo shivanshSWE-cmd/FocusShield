@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FocusShield</string>
+    <string name="accessibility_service_label">FocusShield Scroll Guard</string>
+    <string name="accessibility_service_description">Detects continuous doomscrolling in selected distraction apps, enforces active 12-minute study focus locks, and protects FocusShield accessibility settings while a lock is active. No text input or personal data leaves your device.</string>
+</resources>

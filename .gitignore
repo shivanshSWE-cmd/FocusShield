@@ -1,0 +1,20 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+*/build/
+captures/
+
+# Local environment / IDE
+local.properties
+.idea/
+*.iml
+.cxx/
+*.hprof
+.DS_Store
+Thumbs.db
+
+# Generated APKs (distributed via GitHub Releases)
+*.apk
+*.aab
+*.ap_
