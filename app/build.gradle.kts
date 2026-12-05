@@ -6,15 +6,15 @@ plugins {
 }
 
 android {
-    namespace = "com.focusshield.app"
+    namespace = "com.shivansh.focusshield"
     compileSdk = 36
 
     defaultConfig {
         applicationId = "com.focusshield.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -84,16 +84,20 @@ dependencies {
     // Navigation
     implementation(libs.androidx.navigation.compose)
 
-    // Room Database (Tasks + Lock Logs)
+    // Room Database (Tasks, Sessions, Flashcards, Rules, Distraction Logs)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
-    // DataStore Preferences (Lock expiration & settings persistence)
+    // DataStore Preferences
     implementation(libs.androidx.datastore.preferences)
 
-    // WorkManager (Daily reminder reconciliation)
+    // WorkManager
     implementation(libs.androidx.work.runtime.ktx)
+
+    // Glance Home Screen App Widget
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
 
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)

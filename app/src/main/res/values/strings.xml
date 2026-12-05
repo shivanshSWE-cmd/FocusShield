@@ -2,5 +2,8 @@
 <resources>
     <string name="app_name">FocusShield</string>
     <string name="accessibility_service_label">FocusShield Scroll Guard</string>
-    <string name="accessibility_service_description">Detects continuous doomscrolling in selected distraction apps, enforces active 12-minute study focus locks, and protects FocusShield accessibility settings while a lock is active. No text input or personal data leaves your device.</string>
+    <string name="accessibility_service_description">Monitors scroll velocity, surgically blocks YouTube Shorts and Instagram Reels, enforces 5s intent gates and focus locks, and guards FocusShield settings during active locks. 100% offline.</string>
+    <string name="tile_label">12m Scroll Lock</string>
+    <string name="widget_name">FocusShield Command</string>
+    <string name="widget_description">Shows today\'s focused hours, active streak, next study task, and 1-tap 12m lock.</string>
 </resources>
