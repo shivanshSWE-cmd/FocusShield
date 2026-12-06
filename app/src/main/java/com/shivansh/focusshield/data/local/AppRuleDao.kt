@@ -26,4 +26,10 @@ interface AppRuleDao {
 
     @Query("UPDATE app_rules SET scrollThresholdSeconds = :seconds WHERE ruleType != 'WHITELIST_STUDY_TOOL' AND ruleType != 'ALLOW'")
     suspend fun updateGlobalScrollThreshold(seconds: Int)
+
+    @Query("UPDATE app_rules SET ruleType = 'ALLOW' WHERE ruleType = 'WHITELIST_STUDY_TOOL' AND packageName != :keepPackageName")
+    suspend fun clearOtherWhitelistedApps(keepPackageName: String)
+
+    @Query("UPDATE app_rules SET ruleType = 'FULL_BLOCK' WHERE ruleType = 'WHITELIST_STUDY_TOOL' AND packageName = :packageName")
+    suspend fun demoteScrollingWhitelistApp(packageName: String)
 }

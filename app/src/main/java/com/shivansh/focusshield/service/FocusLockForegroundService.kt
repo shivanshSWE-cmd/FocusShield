@@ -15,6 +15,7 @@ import com.shivansh.focusshield.data.local.AppRuleEntity
 import com.shivansh.focusshield.data.local.FocusSessionEntity
 import com.shivansh.focusshield.data.local.FocusShieldPreferences
 import com.shivansh.focusshield.domain.PenaltyCalculator
+import com.shivansh.focusshield.domain.ScrollingAppClassifier
 import com.shivansh.focusshield.ui.screens.LockOverlayActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -244,7 +245,12 @@ class FocusLockForegroundService : Service() {
     private suspend fun syncOverlayData(prefs: FocusShieldPreferences) {
         val app = applicationContext as FocusShieldApp
         val tools = app.container.database.appRuleDao().getAllRules()
-            .filter { it.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL }
+            .filter {
+                it.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL &&
+                    !ScrollingAppClassifier.isDisallowedScrollingApp(it.packageName, it.appName) &&
+                    !ScrollingAppClassifier.isPhoneOrCallPackage(it.packageName)
+            }
+            .take(1)
         val cards = app.container.database.flashcardDao().getDueFlashcards(System.currentTimeMillis(), 10)
             .ifEmpty { app.container.database.flashcardDao().getRandomFlashcards(6) }
         val multiplier = PenaltyCalculator.effectiveMultiplier(

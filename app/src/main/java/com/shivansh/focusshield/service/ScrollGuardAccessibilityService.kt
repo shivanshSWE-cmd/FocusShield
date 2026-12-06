@@ -15,6 +15,7 @@ import com.shivansh.focusshield.data.local.AppRuleEntity
 import com.shivansh.focusshield.data.local.DistractionLogEntity
 import com.shivansh.focusshield.data.local.FocusSessionEntity
 import com.shivansh.focusshield.data.local.FocusShieldPreferences
+import com.shivansh.focusshield.domain.ScrollingAppClassifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -101,10 +102,25 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Always allow all incoming/outgoing Phone Calls & Dialer screens
+        if (ScrollingAppClassifier.isPhoneOrCallPackage(pkg)) {
+            if (prefs.isLockActive(nowWall) &&
+                safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            ) {
+                FocusLockForegroundService.collapseToPill(this)
+            }
+            resetScrollTracking()
+            lastForegroundPackage = pkg
+            return
+        }
+
         // 1. Active Focus Lock Enforcement (Layer 1)
         if (prefs.isLockActive(nowWall)) {
-            // Allow whitelisted study utilities and collapse full overlay into draggable pill
-            if (rule?.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL) {
+            val isAllowedCustomApp = rule?.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL &&
+                !ScrollingAppClassifier.isDisallowedScrollingApp(pkg, rule.appName)
+
+            // Allow only the 1 customizable non-scrolling app and collapse full overlay into draggable pill
+            if (isAllowedCustomApp) {
                 if (safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                     FocusLockForegroundService.collapseToPill(this)
                 }
@@ -119,26 +135,13 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
                 return
             }
 
-            // Any blocked/guarded distraction app -> slam back to Home + full-screen lock overlay
-            if (rule != null && rule.ruleType != AppRuleEntity.RULE_ALLOW) {
-                enforceLockIntervention(nowElapsed, pkg, DistractionLogEntity.TRIGGER_LOCKED_APP_LAUNCH, app)
+            if (isHomeLauncher(pkg) || isAllowedSystemDialog(pkg)) {
+                lastForegroundPackage = pkg
                 return
             }
 
-            // If user leaves a whitelisted study tool to Home/Launcher or another app while pill was showing,
-            // keep non-distraction home screen clean, or snap overlay back if they open a non-whitelisted app.
-            if (safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-                !isHomeLauncher(pkg)
-            ) {
-                // Non-whitelisted non-launcher app launched during active ANTI_SCROLL_LOCK
-                if (prefs.activeMode == FocusSessionEntity.MODE_ANTI_SCROLL_LOCK &&
-                    rule == null
-                ) {
-                    // Only snap back overlay if the user had opened a whitelisted tool or has an active non-system app
-                    FocusLockForegroundService.restoreFullOverlayIfPill(this)
-                }
-            }
-            lastForegroundPackage = pkg
+            // Block every other app during an active lock (except Phone calls, FocusShield, and the 1 custom app)
+            enforceLockIntervention(nowElapsed, pkg, DistractionLogEntity.TRIGGER_LOCKED_APP_LAUNCH, app)
             return
         }
 
@@ -363,6 +366,13 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
     private fun isHomeLauncher(pkg: String): Boolean =
         pkg.contains("launcher", ignoreCase = true) ||
             pkg == "com.sec.android.app.launcher"
+
+    private fun isAllowedSystemDialog(pkg: String): Boolean =
+        pkg == "com.android.settings" ||
+            pkg == "com.android.permissioncontroller" ||
+            pkg == "com.google.android.permissioncontroller" ||
+            pkg.contains("biometrics", ignoreCase = true) ||
+            pkg == "com.samsung.android.app.aodservice"
 
     private fun resetScrollTracking() {
         activeScrollPackage = null

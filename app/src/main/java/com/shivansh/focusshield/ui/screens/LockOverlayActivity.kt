@@ -18,6 +18,7 @@ import com.shivansh.focusshield.MainActivity
 import com.shivansh.focusshield.data.local.AppRuleEntity
 import com.shivansh.focusshield.data.local.FlashcardEntity
 import com.shivansh.focusshield.domain.PenaltyCalculator
+import com.shivansh.focusshield.domain.ScrollingAppClassifier
 import com.shivansh.focusshield.service.FocusLockForegroundService
 import com.shivansh.focusshield.ui.theme.FocusShieldTheme
 import kotlinx.coroutines.delay
@@ -76,7 +77,13 @@ class LockOverlayActivity : ComponentActivity() {
                             current.currentDayPenaltyMultiplier,
                             current.penaltyDayKey
                         ),
-                        whitelistedTools = allRules.filter { it.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL },
+                        whitelistedTools = allRules
+                            .filter {
+                                it.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL &&
+                                    !ScrollingAppClassifier.isDisallowedScrollingApp(it.packageName, it.appName) &&
+                                    !ScrollingAppClassifier.isPhoneOrCallPackage(it.packageName)
+                            }
+                            .take(1),
                         gateFlashcards = gateCards,
                         onReturnToStudy = {
                             FocusLockForegroundService.hideOverlay(this@LockOverlayActivity)

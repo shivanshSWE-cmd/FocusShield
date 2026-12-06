@@ -14,8 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,7 +85,6 @@ import kotlinx.coroutines.delay
  * - Collapsible Study Utility Dock (Zero-Unlock whitelisted apps)
  * - 3-Question Flashcard Unlock Gate (or 60-char fallback if empty)
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LockOverlayContent(
     remainingMillis: Long,
@@ -102,7 +99,6 @@ fun LockOverlayContent(
     onEmergencyAbort: () -> Unit
 ) {
     val context = LocalContext.current
-    var showDock by remember { mutableStateOf(false) }
     var showGate by remember { mutableStateOf(false) }
     var solvedCount by remember { mutableIntStateOf(0) }
     var wrongFeedback by remember { mutableStateOf(false) }
@@ -229,52 +225,39 @@ fun LockOverlayContent(
                 )
             }
 
-            if (whitelistedTools.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedButton(
-                    onClick = { showDock = !showDock },
-                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val dialIntent = Intent(Intent.ACTION_DIAL).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { context.startActivity(dialIntent) }
+                        onLaunchStudyTool("phone_dialer")
+                    },
+                    modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, ElectricCyan)
+                    border = BorderStroke(1.dp, NeonGreen)
                 ) {
-                    Text(
-                        text = if (showDock) "Hide Study Utility Dock" else "Open Whitelisted Study Tools (${whitelistedTools.size})",
-                        color = ElectricCyan
-                    )
+                    Text(text = "Phone Calls", color = NeonGreen)
                 }
 
-                if (showDock) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = DarkSlate,
-                        border = BorderStroke(1.dp, SlateBorder)
+                val singleCustomTool = whitelistedTools.firstOrNull()
+                if (singleCustomTool != null) {
+                    OutlinedButton(
+                        onClick = {
+                            launchWhitelistedPackage(context, singleCustomTool.packageName)
+                            onLaunchStudyTool(singleCustomTool.packageName)
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, ElectricCyan)
                     ) {
-                        FlowRow(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            whitelistedTools.forEach { tool ->
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = NeonGreenDim,
-                                    border = BorderStroke(1.dp, NeonGreen),
-                                    modifier = Modifier.clickable {
-                                        launchWhitelistedPackage(context, tool.packageName)
-                                        onLaunchStudyTool(tool.packageName)
-                                    }
-                                ) {
-                                    Text(
-                                        text = tool.appName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = NeonGreen,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
-                                }
-                            }
-                        }
+                        Text(text = singleCustomTool.appName, color = ElectricCyan, maxLines = 1)
                     }
                 }
             }

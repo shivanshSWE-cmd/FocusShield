@@ -1,5 +1,6 @@
 package com.shivansh.focusshield.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,12 +33,14 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +66,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun ShieldRulesScreen(viewModel: FocusShieldViewModel) {
+    val context = LocalContext.current
     val state by viewModel.shieldRulesState.collectAsState()
 
     LazyColumn(
@@ -85,7 +89,7 @@ fun ShieldRulesScreen(viewModel: FocusShieldViewModel) {
                         color = TextPrimary
                     )
                     Text(
-                        text = "Assign per-app blocking modes and Study Utility Whitelist.",
+                        text = "Phone calls + 1 non-scrolling custom app allowed during locks.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
@@ -102,6 +106,59 @@ fun ShieldRulesScreen(viewModel: FocusShieldViewModel) {
                             color = CrimsonWarning,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
+                    }
+                }
+            }
+        }
+
+        // Always Allowed Card: All Phone Calls + 1 Custom Non-Scrolling App
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = DarkSlate,
+                border = BorderStroke(1.dp, NeonGreenDim)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "LOCK EXCEPTIONS (ALWAYS PERMITTED)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NeonGreen
+                    )
+                    Text(
+                        text = "• All Phone Calls (Incoming, Ongoing & Dialer)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary
+                    )
+                    val allowed = state.customAllowedApp
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "• 1 Custom App (No Scrolling Apps):",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
+                            Text(
+                                text = allowed?.let { "${it.appName} (${it.packageName})" }
+                                    ?: "None selected — pick 1 non-scrolling app below",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (allowed != null) NeonGreen else AmberAlert,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (allowed != null) {
+                            TextButton(onClick = { viewModel.clearCustomAllowedApp(allowed.packageName) }) {
+                                Text("Clear", color = CrimsonWarning)
+                            }
+                        }
                     }
                 }
             }
@@ -201,12 +258,19 @@ fun ShieldRulesScreen(viewModel: FocusShieldViewModel) {
                 AppRuleRowCard(
                     item = item,
                     onSelectRule = { newRule ->
-                        viewModel.setAppRule(
+                        val ok = viewModel.setAppRule(
                             packageName = item.packageName,
                             appName = item.appName,
                             ruleType = newRule,
                             scrollThresholdSec = state.globalScrollThresholdSeconds
                         )
+                        if (!ok && newRule == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL) {
+                            Toast.makeText(
+                                context,
+                                "${item.appName} is a scrolling/browser app and cannot be the 1 allowed app.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 )
             }
@@ -273,8 +337,10 @@ private fun AppRuleRowCard(
                     AppRuleEntity.RULE_SHORTS_REELS_ONLY to "Shorts Only",
                     AppRuleEntity.RULE_INTENT_GATE_5S to "5s Gate",
                     AppRuleEntity.RULE_FULL_BLOCK to "Full Block",
-                    AppRuleEntity.RULE_WHITELIST_STUDY_TOOL to "Study Tool"
+                    AppRuleEntity.RULE_WHITELIST_STUDY_TOOL to "1 Allowed App"
                 ).forEach { (ruleKey, label) ->
+                    val isBlockedScrollingChoice =
+                        ruleKey == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL && item.isScrollingApp
                     val selected = item.ruleType == ruleKey
                     val selectedBg = when (ruleKey) {
                         AppRuleEntity.RULE_FULL_BLOCK -> CrimsonDim
@@ -293,8 +359,11 @@ private fun AppRuleRowCard(
 
                     FilterChip(
                         selected = selected,
+                        enabled = !isBlockedScrollingChoice,
                         onClick = { onSelectRule(ruleKey) },
-                        label = { Text(label) },
+                        label = {
+                            Text(if (isBlockedScrollingChoice) "No Scroll" else label)
+                        },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = selectedBg,
                             selectedLabelColor = selectedFg,

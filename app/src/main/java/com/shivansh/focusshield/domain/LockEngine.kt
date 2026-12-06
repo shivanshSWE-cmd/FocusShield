@@ -265,6 +265,7 @@ class LockEngine(
     }
 
     suspend fun reconcileDailyTasksAndAlarms() {
+        enforceSingleNonScrollingCustomApp()
         val todayStart = LocalDate.now()
             .atStartOfDay(ZoneId.systemDefault())
             .toInstant()
@@ -384,7 +385,8 @@ class LockEngine(
             flashcardDao.insertFlashcards(defaultCards)
         }
 
-        if (appRuleDao.getAllRules().isEmpty()) {
+        val allRules = appRuleDao.getAllRules()
+        if (allRules.isEmpty()) {
             val defaultRules = listOf(
                 AppRuleEntity(
                     packageName = "com.google.android.youtube",
@@ -421,21 +423,11 @@ class LockEngine(
                     appName = "Samsung Calculator",
                     ruleType = AppRuleEntity.RULE_WHITELIST_STUDY_TOOL,
                     scrollThresholdSeconds = 45
-                ),
-                AppRuleEntity(
-                    packageName = "com.google.android.calculator",
-                    appName = "Calculator",
-                    ruleType = AppRuleEntity.RULE_WHITELIST_STUDY_TOOL,
-                    scrollThresholdSeconds = 45
-                ),
-                AppRuleEntity(
-                    packageName = "notion.id",
-                    appName = "Notion",
-                    ruleType = AppRuleEntity.RULE_WHITELIST_STUDY_TOOL,
-                    scrollThresholdSeconds = 45
                 )
             )
             appRuleDao.upsertRules(defaultRules)
+        } else {
+            enforceSingleNonScrollingCustomApp()
         }
 
         if (snapshot.examDateEpochMillis == 0L) {
@@ -449,6 +441,24 @@ class LockEngine(
 
         reconcileDailyTasksAndAlarms()
         preferencesManager.markSeededV2Defaults()
+    }
+
+    suspend fun enforceSingleNonScrollingCustomApp() {
+        val whitelisted = appRuleDao.getAllRules()
+            .filter { it.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL }
+        var keptPackage: String? = null
+        whitelisted.forEach { rule ->
+            if (ScrollingAppClassifier.isDisallowedScrollingApp(rule.packageName, rule.appName) ||
+                ScrollingAppClassifier.isPhoneOrCallPackage(rule.packageName)
+            ) {
+                appRuleDao.demoteScrollingWhitelistApp(rule.packageName)
+            } else if (keptPackage == null) {
+                keptPackage = rule.packageName
+            }
+        }
+        if (keptPackage != null) {
+            appRuleDao.clearOtherWhitelistedApps(keptPackage)
+        }
     }
 
     suspend fun notifySystemSurfaces() {

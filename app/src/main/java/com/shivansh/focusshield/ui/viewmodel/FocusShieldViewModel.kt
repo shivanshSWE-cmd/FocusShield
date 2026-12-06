@@ -27,6 +27,7 @@ import com.shivansh.focusshield.data.local.FocusShieldPreferences
 import com.shivansh.focusshield.data.local.StudyTaskEntity
 import com.shivansh.focusshield.domain.BackupSerializer
 import com.shivansh.focusshield.domain.PenaltyCalculator
+import com.shivansh.focusshield.domain.ScrollingAppClassifier
 import com.shivansh.focusshield.service.FocusLockForegroundService
 import com.shivansh.focusshield.service.ScrollGuardAccessibilityService
 import kotlinx.coroutines.Dispatchers
@@ -83,11 +84,14 @@ data class InstalledRuleUiItem(
     val ruleType: String,
     val dailyQuotaMinutes: Int,
     val scrollThresholdSeconds: Int,
+    val isScrollingApp: Boolean,
+    val isPhoneApp: Boolean,
     val iconBitmap: Bitmap?
 )
 
 data class ShieldRulesTabUiState(
     val items: List<InstalledRuleUiItem> = emptyList(),
+    val customAllowedApp: InstalledRuleUiItem? = null,
     val searchQuery: String = "",
     val globalScrollThresholdSeconds: Int = 45,
     val penaltyMultiplier: Int = 1,
@@ -245,30 +249,40 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
         installedLoadingFlow
     ) { installed, rules, prefs, query, loading ->
         val rulesMap = rules.associateBy { it.packageName }
-        val merged = installed
+        val allUiItems = installed.map { meta ->
+            val rule = rulesMap[meta.packageName]
+            val isScrolling = ScrollingAppClassifier.isDisallowedScrollingApp(meta.packageName, meta.appName)
+            val isPhone = ScrollingAppClassifier.isPhoneOrCallPackage(meta.packageName)
+            InstalledRuleUiItem(
+                packageName = meta.packageName,
+                appName = meta.appName,
+                ruleType = rule?.ruleType ?: AppRuleEntity.RULE_ALLOW,
+                dailyQuotaMinutes = rule?.dailyQuotaMinutes ?: 0,
+                scrollThresholdSeconds = rule?.scrollThresholdSeconds ?: prefs.globalScrollThresholdSeconds,
+                isScrollingApp = isScrolling,
+                isPhoneApp = isPhone,
+                iconBitmap = meta.iconBitmap
+            )
+        }
+        val activeCustomAllowed = allUiItems.firstOrNull {
+            it.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL && !it.isScrollingApp && !it.isPhoneApp
+        }
+        val merged = allUiItems
             .filter {
-                query.isBlank() ||
-                    it.appName.contains(query, ignoreCase = true) ||
-                    it.packageName.contains(query, ignoreCase = true)
-            }
-            .map { meta ->
-                val rule = rulesMap[meta.packageName]
-                InstalledRuleUiItem(
-                    packageName = meta.packageName,
-                    appName = meta.appName,
-                    ruleType = rule?.ruleType ?: AppRuleEntity.RULE_ALLOW,
-                    dailyQuotaMinutes = rule?.dailyQuotaMinutes ?: 0,
-                    scrollThresholdSeconds = rule?.scrollThresholdSeconds ?: prefs.globalScrollThresholdSeconds,
-                    iconBitmap = meta.iconBitmap
-                )
+                !it.isPhoneApp &&
+                    (query.isBlank() ||
+                        it.appName.contains(query, ignoreCase = true) ||
+                        it.packageName.contains(query, ignoreCase = true))
             }
             .sortedWith(
-                compareByDescending<InstalledRuleUiItem> { it.ruleType != AppRuleEntity.RULE_ALLOW }
+                compareByDescending<InstalledRuleUiItem> { it.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL }
+                    .thenByDescending { it.ruleType != AppRuleEntity.RULE_ALLOW }
                     .thenBy { it.appName.lowercase() }
             )
 
         ShieldRulesTabUiState(
             items = merged,
+            customAllowedApp = activeCustomAllowed,
             searchQuery = query,
             globalScrollThresholdSeconds = prefs.globalScrollThresholdSeconds,
             penaltyMultiplier = PenaltyCalculator.effectiveMultiplier(
@@ -515,9 +529,20 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
         ruleSearchQueryFlow.value = query
     }
 
-    fun setAppRule(packageName: String, appName: String, ruleType: String, scrollThresholdSec: Int) {
+    fun setAppRule(packageName: String, appName: String, ruleType: String, scrollThresholdSec: Int): Boolean {
+        if (ScrollingAppClassifier.isPhoneOrCallPackage(packageName)) {
+            return false
+        }
+        if (ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL &&
+            ScrollingAppClassifier.isDisallowedScrollingApp(packageName, appName)
+        ) {
+            return false
+        }
         viewModelScope.launch {
             val existing = db.appRuleDao().getRule(packageName)
+            if (ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL) {
+                db.appRuleDao().clearOtherWhitelistedApps(packageName)
+            }
             db.appRuleDao().upsertRule(
                 AppRuleEntity(
                     packageName = packageName,
@@ -528,6 +553,14 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
                     scrollThresholdSeconds = scrollThresholdSec
                 )
             )
+        }
+        return true
+    }
+
+    fun clearCustomAllowedApp(packageName: String) {
+        viewModelScope.launch {
+            val existing = db.appRuleDao().getRule(packageName) ?: return@launch
+            db.appRuleDao().upsertRule(existing.copy(ruleType = AppRuleEntity.RULE_ALLOW))
         }
     }
 
