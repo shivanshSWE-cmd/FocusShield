@@ -4,13 +4,34 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Geometric Sage-Green Shield Outline -->
     <path
-        android:fillColor="#00E676"
-        android:pathData="M54,22L28,32v20.3c0,16.83 11.37,32.53 26,36.37 14.63,-3.84 26,-19.54 26,-36.37V32L54,22z" />
+        android:fillColor="#1B1F24"
+        android:pathData="M54,23L30,32v20.2c0,15.6 10.2,30.1 24,33.8 13.8,-3.7 24,-18.2 24,-33.8V32L54,23z"
+        android:strokeColor="#6BCB77"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
+
+    <!-- Symmetrical Minimal Tree Canopy (Outer Soft Sage Silhouette) -->
     <path
-        android:fillColor="#000000"
-        android:pathData="M54,32L36,39v13.3c0,11.83 7.77,22.88 18,25.88 10.23,-3 18,-14.05 18,-25.88V39L54,32z" />
+        android:fillColor="#6BCB77"
+        android:pathData="M54,34C46.5,34 41,39.4 41,46.2c0,1.2 0.2,2.4 0.6,3.5C38.8,51.1 37,54 37,57.3c0,4.6 3.7,8.2 8.4,8.2h17.2c4.7,0 8.4,-3.6 8.4,-8.2 0,-3.3 -1.8,-6.2 -4.6,-7.6 0.4,-1.1 0.6,-2.3 0.6,-3.5C67,39.4 61.5,34 54,34z" />
+
+    <!-- Clean Symmetrical Inner Trunk & Branch Line-Work -->
     <path
-        android:fillColor="#00B0FF"
-        android:pathData="M54,39v29c6.8,-2.35 12,-9.85 12,-18V42.5L54,39z" />
+        android:fillColor="#00000000"
+        android:pathData="M54,75V45M54,57L46,51M54,53L62,47"
+        android:strokeColor="#121417"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.8" />
+
+    <!-- Ground Root Line -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M46,75H62"
+        android:strokeColor="#6BCB77"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.6" />
 </vector>

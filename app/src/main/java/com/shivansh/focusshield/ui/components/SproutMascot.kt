@@ -1,0 +1,286 @@
+package com.shivansh.focusshield.ui.components
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.shivansh.focusshield.ui.theme.DeepCharcoal
+import com.shivansh.focusshield.ui.theme.MutedSkyBlue
+import com.shivansh.focusshield.ui.theme.SoftSageDim
+import com.shivansh.focusshield.ui.theme.SoftSageGreen
+import com.shivansh.focusshield.ui.theme.TextSecondary
+import com.shivansh.focusshield.ui.theme.WarmCoral
+import kotlinx.coroutines.delay
+
+enum class SproutMood {
+    IDLE,
+    FOCUSING,
+    WARNING,
+    SLEEPY
+}
+
+/**
+ * Companion Character: "Sprout" — Interactive animated small tree mascot rendered
+ * with Jetpack Compose Canvas. Reacts to Idle, Focusing (glow + growing leaves),
+ * Warning (worried drooping leaves), and Sleepy (falling leaf after early abort).
+ */
+@Composable
+fun SproutMascot(
+    mood: SproutMood,
+    growthProgress: Float = 0f,
+    captionOverride: String? = null,
+    mascotSize: Dp = 132.dp,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "sprout_idle")
+    val swayAngle by transition.animateFloat(
+        initialValue = -3.2f,
+        targetValue = 3.2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "sway"
+    )
+    val breathScale by transition.animateFloat(
+        initialValue = 0.98f,
+        targetValue = 1.03f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "breath"
+    )
+    val fallProgress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "falling_leaf"
+    )
+
+    var isBlinking by remember { mutableStateOf(false) }
+    LaunchedEffect(mood) {
+        while (true) {
+            delay(3800L)
+            if (mood != SproutMood.SLEEPY) {
+                isBlinking = true
+                delay(150L)
+                isBlinking = false
+            }
+        }
+    }
+
+    val caption = captionOverride ?: when (mood) {
+        SproutMood.IDLE -> "Ready whenever you are."
+        SproutMood.FOCUSING -> "Staying rooted. Keep going."
+        SproutMood.WARNING -> "Whoa, you've been scrolling Reels for a while—time to take a breather."
+        SproutMood.SLEEPY -> "Sprout is resting. Complete one calm session to wake him up."
+    }
+
+    val captionColor = when (mood) {
+        SproutMood.FOCUSING -> SoftSageGreen
+        SproutMood.WARNING -> WarmCoral
+        SproutMood.SLEEPY -> MutedSkyBlue
+        SproutMood.IDLE -> TextSecondary
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Canvas(modifier = Modifier.size(mascotSize)) {
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.5f
+            val baseY = h * 0.88f
+
+            // Soft Sage Halo when Focusing
+            if (mood == SproutMood.FOCUSING) {
+                drawCircle(
+                    color = SoftSageDim,
+                    radius = w * 0.42f * breathScale,
+                    center = Offset(cx, h * 0.46f),
+                    alpha = 0.65f
+                )
+            }
+
+            // Ground / Soil Mound
+            drawOval(
+                color = Color(0xFF2B313A),
+                topLeft = Offset(w * 0.25f, baseY - 6.dp.toPx()),
+                size = Size(w * 0.50f, 12.dp.toPx())
+            )
+
+            // Trunk
+            val trunkTopY = h * 0.52f
+            drawLine(
+                color = Color(0xFF8D6E63),
+                start = Offset(cx, baseY),
+                end = Offset(cx, trunkTopY),
+                strokeWidth = 9.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+
+            // Canopy & Leaves sway gently
+            val sway = if (mood == SproutMood.WARNING) -2f else swayAngle
+            val canopyColor = when (mood) {
+                SproutMood.WARNING -> Color(0xFF9FB87A)
+                SproutMood.SLEEPY -> Color(0xFF569462)
+                else -> SoftSageGreen
+            }
+            val droopOffset = if (mood == SproutMood.WARNING) 6.dp.toPx() else 0f
+
+            rotate(degrees = sway, pivot = Offset(cx, trunkTopY)) {
+                val mainR = w * 0.19f * breathScale
+                val sideR = w * 0.145f * breathScale
+
+                // Side leaves (grow slightly as focus progresses)
+                val extraLeafScale = if (mood == SproutMood.FOCUSING) {
+                    1f + (growthProgress.coerceIn(0f, 1f) * 0.18f)
+                } else 1f
+
+                drawCircle(
+                    color = canopyColor,
+                    radius = sideR * extraLeafScale,
+                    center = Offset(cx - w * 0.14f, h * 0.46f + droopOffset)
+                )
+                drawCircle(
+                    color = canopyColor,
+                    radius = sideR * extraLeafScale,
+                    center = Offset(cx + w * 0.14f, h * 0.46f + droopOffset)
+                )
+                drawCircle(
+                    color = canopyColor,
+                    radius = mainR * extraLeafScale,
+                    center = Offset(cx, h * 0.36f)
+                )
+
+                // Extra sprout buds that appear as the 12m timer progresses
+                if (mood == SproutMood.FOCUSING && growthProgress > 0.25f) {
+                    drawCircle(
+                        color = Color(0xFF88DA92),
+                        radius = 6.dp.toPx(),
+                        center = Offset(cx - w * 0.18f, h * 0.28f)
+                    )
+                }
+                if (mood == SproutMood.FOCUSING && growthProgress > 0.6f) {
+                    drawCircle(
+                        color = Color(0xFF88DA92),
+                        radius = 7.dp.toPx(),
+                        center = Offset(cx + w * 0.18f, h * 0.27f)
+                    )
+                }
+
+                // Expressive Eyes on Canopy Face
+                val eyeY = h * 0.42f
+                val leftEyeX = cx - w * 0.065f
+                val rightEyeX = cx + w * 0.065f
+
+                when {
+                    mood == SproutMood.SLEEPY || isBlinking -> {
+                        // Calm closed eyes
+                        drawArc(
+                            color = DeepCharcoal,
+                            startAngle = 15f,
+                            sweepAngle = 150f,
+                            useCenter = false,
+                            topLeft = Offset(leftEyeX - 5.dp.toPx(), eyeY - 2.dp.toPx()),
+                            size = Size(10.dp.toPx(), 6.dp.toPx()),
+                            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            color = DeepCharcoal,
+                            startAngle = 15f,
+                            sweepAngle = 150f,
+                            useCenter = false,
+                            topLeft = Offset(rightEyeX - 5.dp.toPx(), eyeY - 2.dp.toPx()),
+                            size = Size(10.dp.toPx(), 6.dp.toPx()),
+                            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                    else -> {
+                        drawCircle(color = DeepCharcoal, radius = 3.5.dp.toPx(), center = Offset(leftEyeX, eyeY))
+                        drawCircle(color = DeepCharcoal, radius = 3.5.dp.toPx(), center = Offset(rightEyeX, eyeY))
+                    }
+                }
+
+                // Mouth / Expression
+                val mouthY = eyeY + 7.dp.toPx()
+                if (mood == SproutMood.WARNING) {
+                    // Worried frown
+                    drawArc(
+                        color = DeepCharcoal,
+                        startAngle = 200f,
+                        sweepAngle = 140f,
+                        useCenter = false,
+                        topLeft = Offset(cx - 6.dp.toPx(), mouthY),
+                        size = Size(12.dp.toPx(), 7.dp.toPx()),
+                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                } else {
+                    // Calm smile
+                    drawArc(
+                        color = DeepCharcoal,
+                        startAngle = 15f,
+                        sweepAngle = 150f,
+                        useCenter = false,
+                        topLeft = Offset(cx - 6.dp.toPx(), mouthY - 3.dp.toPx()),
+                        size = Size(12.dp.toPx(), 7.dp.toPx()),
+                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+            }
+
+            // Gently falling leaf when a session was broken early
+            if (mood == SproutMood.SLEEPY) {
+                val leafX = cx + w * 0.22f + kotlin.math.sin(fallProgress * 6.28f) * 8.dp.toPx()
+                val leafY = h * 0.48f + fallProgress * (h * 0.36f)
+                val leafPath = Path().apply {
+                    moveTo(leafX, leafY)
+                    lineTo(leafX + 7.dp.toPx(), leafY + 4.dp.toPx())
+                    lineTo(leafX + 2.dp.toPx(), leafY + 9.dp.toPx())
+                    close()
+                }
+                drawPath(path = leafPath, color = WarmCoral, alpha = 1f - fallProgress * 0.7f)
+            }
+        }
+
+        Text(
+            text = caption,
+            style = MaterialTheme.typography.bodyMedium,
+            color = captionColor,
+            textAlign = TextAlign.Center
+        )
+    }
+}

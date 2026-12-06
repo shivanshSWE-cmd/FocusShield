@@ -9,22 +9,22 @@ import androidx.work.WorkerParameters
 import com.shivansh.focusshield.FocusShieldApp
 import java.util.concurrent.TimeUnit
 
-class DailyTaskReconcileWorker(
+class DailyReconcileWorker(
     appContext: Context,
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? FocusShieldApp ?: return Result.failure()
-        app.container.lockEngine.reconcileDailyTasksAndAlarms()
+        app.container.lockEngine.reconcileAlarms()
         return Result.success()
     }
 
     companion object {
-        private const val WORK_NAME = "focus_shield_v2_reconcile"
+        private const val WORK_NAME = "focus_shield_v3_reconcile"
 
         fun schedulePeriodic(context: Context) {
-            val request = PeriodicWorkRequestBuilder<DailyTaskReconcileWorker>(
+            val request = PeriodicWorkRequestBuilder<DailyReconcileWorker>(
                 6,
                 TimeUnit.HOURS
             ).build()

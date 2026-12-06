@@ -3,33 +3,49 @@ package com.shivansh.focusshield.service
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
- * Traverses active window AccessibilityNodeInfo with bounded BFS to detect
- * YouTube Shorts and Instagram Reels player/tab nodes without full-app blocking.
+ * Inspects rootInActiveWindow with bounded BFS to verify whether the user is
+ * actively inside a short-form vertical feed (Reels / Shorts), leaving normal
+ * long-form YouTube videos, YouTube Search, and Instagram DMs uninterrupted.
  */
 object ShortsDetector {
 
-    private const val MAX_NODES = 110
-    private const val MAX_DEPTH = 14
+    private const val MAX_NODES = 120
+    private const val MAX_DEPTH = 15
 
-    private val YOUTUBE_SHORTS_VIEW_IDS = listOf(
+    private val YOUTUBE_SHORTS_IDS = listOf(
         "reel_recycler",
         "shorts_player",
         "reel_watch_fragment_root",
-        "reel_player_page_container",
-        "shorts_pivot"
+        "reel_player_page_container"
     )
 
-    private val INSTAGRAM_REELS_VIEW_IDS = listOf(
+    private val YOUTUBE_LONGFORM_SAFE_IDS = listOf(
+        "watch_player",
+        "player_fragment_container",
+        "search_edit_text"
+    )
+
+    private val INSTAGRAM_REELS_IDS = listOf(
         "clips_viewer",
         "reel_viewer",
         "clips_video_container",
-        "clips_tab"
+        "clips_ufi"
     )
 
-    fun isShortFormVideoActive(packageName: String, root: AccessibilityNodeInfo?): Boolean {
+    private val INSTAGRAM_SAFE_IDS = listOf(
+        "direct_inbox",
+        "direct_thread",
+        "thread_fragment"
+    )
+
+    fun isShortFormFeedActive(packageName: String, root: AccessibilityNodeInfo?): Boolean {
         if (root == null) return false
         val isYouTube = packageName.contains("youtube", ignoreCase = true)
         val isInstagram = packageName.contains("instagram", ignoreCase = true)
+        val isTikTok = packageName.contains("musically", ignoreCase = true) ||
+            packageName.contains("trill", ignoreCase = true)
+
+        if (isTikTok) return true
         if (!isYouTube && !isInstagram) return false
 
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
@@ -45,7 +61,10 @@ object ShortsDetector {
             val text = node.text?.toString().orEmpty()
 
             if (isYouTube) {
-                if (YOUTUBE_SHORTS_VIEW_IDS.any { viewId.contains(it) }) {
+                if (YOUTUBE_LONGFORM_SAFE_IDS.any { viewId.contains(it) }) {
+                    return false
+                }
+                if (YOUTUBE_SHORTS_IDS.any { viewId.contains(it) }) {
                     return true
                 }
                 if (node.isSelected &&
@@ -56,7 +75,10 @@ object ShortsDetector {
             }
 
             if (isInstagram) {
-                if (INSTAGRAM_REELS_VIEW_IDS.any { viewId.contains(it) }) {
+                if (INSTAGRAM_SAFE_IDS.any { viewId.contains(it) }) {
+                    return false
+                }
+                if (INSTAGRAM_REELS_IDS.any { viewId.contains(it) }) {
                     return true
                 }
                 if (node.isSelected &&

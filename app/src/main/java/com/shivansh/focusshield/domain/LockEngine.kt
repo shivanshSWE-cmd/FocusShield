@@ -1,50 +1,44 @@
 package com.shivansh.focusshield.domain
 
-import android.content.ComponentName
-import android.content.Context
-import android.service.quicksettings.TileService
 import com.shivansh.focusshield.alarm.StudyAlarmScheduler
-import com.shivansh.focusshield.data.local.AppRuleEntity
-import com.shivansh.focusshield.data.local.DistractionLogEntity
-import com.shivansh.focusshield.data.local.FlashcardEntity
 import com.shivansh.focusshield.data.local.FocusSessionEntity
 import com.shivansh.focusshield.data.local.FocusShieldDatabase
 import com.shivansh.focusshield.data.local.FocusShieldPreferences
+import com.shivansh.focusshield.data.local.ImportantQuestionEntity
+import com.shivansh.focusshield.data.local.MonitoredAppEntity
 import com.shivansh.focusshield.data.local.PreferencesManager
 import com.shivansh.focusshield.data.local.StudyTaskEntity
-import com.shivansh.focusshield.service.FocusLockTileService
-import com.shivansh.focusshield.widget.FocusShieldGlanceWidget
-import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
+data class DayVerdict(
+    val title: String,
+    val subtitle: String,
+    val sproutMoodLabel: String,
+    val studyMinutesToday: Int,
+    val doomscrollLocksToday: Int
+)
+
 class LockEngine(
-    private val context: Context,
     val database: FocusShieldDatabase,
     val preferencesManager: PreferencesManager,
-    val alarmScheduler: StudyAlarmScheduler,
-    val spacedRepetition: SpacedRepetitionScheduler
+    val alarmScheduler: StudyAlarmScheduler
 ) {
     private val taskDao = database.studyTaskDao()
+    private val questionDao = database.importantQuestionDao()
     private val sessionDao = database.focusSessionDao()
-    private val flashcardDao = database.flashcardDao()
-    private val appRuleDao = database.appRuleDao()
-    private val distractionLogDao = database.distractionLogDao()
+    private val monitoredAppDao = database.monitoredAppDao()
 
-    val preferencesFlow: Flow<FocusShieldPreferences> = preferencesManager.preferencesFlow
+    val preferencesFlow = preferencesManager.preferencesFlow
 
     suspend fun getSnapshot(): FocusShieldPreferences = preferencesManager.getSnapshot()
 
-    suspend fun startSession(
-        mode: String,
-        durationMinutes: Int,
+    suspend fun startLock(
         triggerSource: String,
+        durationSec: Int = PreferencesManager.LOCK_DURATION_SEC,
         explicitTaskId: Long? = null,
-        explicitTaskTitle: String? = null,
-        explicitSubjectTag: String? = null,
-        targetAppPackage: String? = null
+        explicitTaskTitle: String? = null
     ): Long {
         val now = System.currentTimeMillis()
         val snapshot = preferencesManager.getSnapshot()
@@ -52,32 +46,19 @@ class LockEngine(
             return snapshot.lockEndTimeEpochMillis
         }
 
-        val resolvedMinutes = if (triggerSource == "AUTO_DOOMSCROLL" || triggerSource == "SHORTS_ESCALATION") {
-            PenaltyCalculator.computeAutoLockMinutes(
-                storedMultiplier = snapshot.currentDayPenaltyMultiplier,
-                storedDayKey = snapshot.penaltyDayKey
-            )
-        } else {
-            durationMinutes.coerceAtLeast(1)
-        }
-
         val task = when {
             explicitTaskId != null && explicitTaskId > 0L -> taskDao.getTaskById(explicitTaskId)
             else -> taskDao.getNextPendingTask()
         }
 
-        val taskId = task?.id ?: 0L
+        val taskId = task?.id
         val taskTitle = explicitTaskTitle?.takeIf { it.isNotBlank() }
-            ?: task?.title
-            ?: "Deep Study Session"
-        val subjectTag = explicitSubjectTag?.takeIf { it.isNotBlank() }
-            ?: task?.subjectTag
-            ?: "General"
+            ?: task?.let { "${it.category}: ${it.title}" }
+            ?: "Calm Study Focus"
+        val category = task?.category ?: StudyTaskEntity.CATEGORY_STUDY
 
-        val durationSec = resolvedMinutes * 60
         val endTime = now + durationSec * 1000L
-
-        val initialStatus = if (triggerSource == "AUTO_DOOMSCROLL" || triggerSource == "SHORTS_ESCALATION") {
+        val status = if (triggerSource == "AUTO_DOOMSCROLL") {
             FocusSessionEntity.STATUS_AUTO_TRIGGERED_LOCK
         } else {
             FocusSessionEntity.STATUS_ACTIVE
@@ -85,50 +66,35 @@ class LockEngine(
 
         val sessionId = sessionDao.insertSession(
             FocusSessionEntity(
-                taskId = taskId.takeIf { it > 0L },
-                subjectTag = subjectTag,
-                mode = mode,
+                taskId = taskId,
+                category = category,
                 plannedDurationSec = durationSec,
                 actualDurationSec = 0,
                 startTimeEpochMillis = now,
                 endTimeEpochMillis = endTime,
-                status = initialStatus,
+                status = status,
                 blockedAttemptsCount = 0
             )
         )
 
-        if (targetAppPackage != null) {
-            val triggerType = if (triggerSource == "SHORTS_ESCALATION") {
-                DistractionLogEntity.TRIGGER_SHORTS_NODE_DETECTED
-            } else {
-                DistractionLogEntity.TRIGGER_DOOMSCROLL_VELOCITY
-            }
-            distractionLogDao.insertLog(
-                DistractionLogEntity(
-                    packageName = targetAppPackage,
-                    triggerType = triggerType,
-                    timestampEpochMillis = now,
-                    penaltyAppliedMinutes = resolvedMinutes
-                )
-            )
+        val warningUntil = if (triggerSource == "AUTO_DOOMSCROLL") {
+            now + TimeUnit.MINUTES.toMillis(12)
+        } else {
+            0L
         }
 
-        preferencesManager.setActiveSessionLock(
+        preferencesManager.setActiveLock(
             lockEndTimeEpochMillis = endTime,
             sessionId = sessionId,
-            taskId = taskId,
             taskTitle = taskTitle,
-            subjectTag = subjectTag,
-            mode = mode,
             triggerSource = triggerSource,
-            plannedDurationSec = durationSec
+            plannedDurationSec = durationSec,
+            doomscrollWarningUntilMillis = warningUntil
         )
-
-        notifySystemSurfaces()
         return endTime
     }
 
-    suspend fun completeActiveSessionIfExpired(): Boolean {
+    suspend fun completeActiveLockIfExpired(): Boolean {
         val snapshot = preferencesManager.getSnapshot()
         val now = System.currentTimeMillis()
         if (snapshot.lockEndTimeEpochMillis <= 0L || now < snapshot.lockEndTimeEpochMillis) {
@@ -136,33 +102,18 @@ class LockEngine(
         }
 
         if (snapshot.activeSessionId > 0L) {
-            val existing = sessionDao.getSessionById(snapshot.activeSessionId)
-            val finalStatus = if (existing?.status == FocusSessionEntity.STATUS_AUTO_TRIGGERED_LOCK) {
-                FocusSessionEntity.STATUS_COMPLETED
-            } else {
-                FocusSessionEntity.STATUS_COMPLETED
-            }
             sessionDao.finishSession(
                 sessionId = snapshot.activeSessionId,
                 actualDurationSec = snapshot.plannedDurationSec,
                 endTimeEpochMillis = snapshot.lockEndTimeEpochMillis,
-                status = finalStatus
+                status = FocusSessionEntity.STATUS_COMPLETED
             )
         }
-
-        if (snapshot.activeTaskId > 0L &&
-            (snapshot.activeMode == FocusSessionEntity.MODE_POMODORO_25_5 ||
-                snapshot.activeMode == FocusSessionEntity.MODE_DEEP_FLOW_50_10)
-        ) {
-            taskDao.incrementCompletedPomodoro(snapshot.activeTaskId)
-        }
-
-        preferencesManager.clearActiveLock()
-        notifySystemSurfaces()
+        preferencesManager.clearActiveLock(brokenEarly = false)
         return true
     }
 
-    suspend fun abortActiveSessionEarly() {
+    suspend fun abortActiveLockEarly() {
         val snapshot = preferencesManager.getSnapshot()
         val now = System.currentTimeMillis()
         if (snapshot.activeSessionId > 0L) {
@@ -179,297 +130,176 @@ class LockEngine(
                 status = FocusSessionEntity.STATUS_BROKEN_EARLY
             )
         }
-
-        val todayKey = PenaltyCalculator.currentPenaltyDayKey()
-        val nextMultiplier = PenaltyCalculator.nextEscalatedMultiplier(
-            currentMultiplier = snapshot.currentDayPenaltyMultiplier,
-            storedDayKey = snapshot.penaltyDayKey
-        )
-        preferencesManager.setPenaltyState(nextMultiplier, todayKey)
-
-        distractionLogDao.insertLog(
-            DistractionLogEntity(
-                packageName = context.packageName,
-                triggerType = DistractionLogEntity.TRIGGER_EARLY_ABORT_PENALTY,
-                timestampEpochMillis = now,
-                penaltyAppliedMinutes = PreferencesManager.BASE_LOCK_MINUTES * nextMultiplier
-            )
-        )
-
-        preferencesManager.clearActiveLock()
-        notifySystemSurfaces()
+        preferencesManager.clearActiveLock(brokenEarly = true)
     }
 
-    suspend fun recordBlockedAttempt(packageName: String, triggerType: String) {
-        val now = System.currentTimeMillis()
+    suspend fun recordBlockedAttempt() {
         val snapshot = preferencesManager.getSnapshot()
         if (snapshot.activeSessionId > 0L) {
             sessionDao.incrementBlockedAttempts(snapshot.activeSessionId)
         }
-        distractionLogDao.insertLog(
-            DistractionLogEntity(
-                packageName = packageName,
-                triggerType = triggerType,
-                timestampEpochMillis = now,
-                penaltyAppliedMinutes = 0
-            )
-        )
-    }
-
-    suspend fun countRecentShortsBlocks(packageName: String, windowMinutes: Int = 5): Int {
-        val sinceMillis = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(windowMinutes.toLong())
-        return distractionLogDao.countRecentShortsBlocks(packageName, sinceMillis)
-    }
-
-    suspend fun toggleTaskCompletion(task: StudyTaskEntity) {
-        val updated = if (!task.isCompleted) {
-            alarmScheduler.cancelTaskReminder(task.id)
-            spacedRepetition.advanceTaskRevision(task)
-        } else {
-            spacedRepetition.resetTaskForRevision(task).also {
-                alarmScheduler.scheduleTaskReminder(it)
-            }
-        }
-        taskDao.updateTask(updated)
-        notifySystemSurfaces()
-    }
-
-    suspend fun completeTaskById(taskId: Long) {
-        val task = taskDao.getTaskById(taskId) ?: return
-        if (!task.isCompleted) {
-            toggleTaskCompletion(task)
-        }
     }
 
     suspend fun saveTask(task: StudyTaskEntity): Long {
-        val id = if (task.id == 0L) {
-            taskDao.insertTask(task)
-        } else {
+        val id = if (task.id == 0L) taskDao.insertTask(task) else {
             taskDao.updateTask(task)
             task.id
         }
-        val persisted = task.copy(id = id)
-        if (!persisted.isCompleted) {
-            alarmScheduler.scheduleTaskReminder(persisted)
+        val saved = task.copy(id = id)
+        if (!saved.isCompleted && saved.scheduledTimeEpochMillis != null) {
+            alarmScheduler.scheduleTaskReminder(saved)
         } else {
-            alarmScheduler.cancelTaskReminder(persisted.id)
+            alarmScheduler.cancelTaskReminder(saved.id)
         }
-        notifySystemSurfaces()
         return id
+    }
+
+    suspend fun toggleTaskCompleted(task: StudyTaskEntity) {
+        val now = System.currentTimeMillis()
+        val nextDone = !task.isCompleted
+        val updated = task.copy(
+            isCompleted = nextDone,
+            completedAtEpochMillis = if (nextDone) now else null
+        )
+        taskDao.updateTask(updated)
+        if (nextDone) {
+            alarmScheduler.cancelTaskReminder(updated.id)
+        } else if (updated.scheduledTimeEpochMillis != null) {
+            alarmScheduler.scheduleTaskReminder(updated)
+        }
+    }
+
+    suspend fun markTaskDoneById(taskId: Long) {
+        val task = taskDao.getTaskById(taskId) ?: return
+        if (!task.isCompleted) toggleTaskCompleted(task)
     }
 
     suspend fun deleteTask(task: StudyTaskEntity) {
         alarmScheduler.cancelTaskReminder(task.id)
         taskDao.deleteTask(task)
-        notifySystemSurfaces()
     }
 
-    suspend fun reconcileDailyTasksAndAlarms() {
-        enforceSingleNonScrollingCustomApp()
-        val todayStart = LocalDate.now()
-            .atStartOfDay(ZoneId.systemDefault())
-            .toInstant()
-            .toEpochMilli()
-        taskDao.resetRecurringTasksBefore(todayStart)
+    suspend fun reconcileAlarms() {
         taskDao.getAllTasks().forEach { task ->
-            if (!task.isCompleted) {
+            if (!task.isCompleted && task.scheduledTimeEpochMillis != null) {
                 alarmScheduler.scheduleTaskReminder(task)
             }
         }
-        val snapshot = preferencesManager.getSnapshot()
-        if (snapshot.morningAlarmEnabled) {
-            alarmScheduler.scheduleMorningProofAlarm(
-                snapshot.morningAlarmHour,
-                snapshot.morningAlarmMinute
+        val prefs = preferencesManager.getSnapshot()
+        alarmScheduler.scheduleNightSummary(prefs.nightlyReportHour, prefs.nightlyReportMinute)
+    }
+
+    suspend fun computeTodayVerdict(scrollMinutesFromUsage: Int): DayVerdict {
+        val todayStart = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val sessions = sessionDao.getSessionsSince(todayStart)
+        val studyMinutes = sessions
+            .filter { it.status == FocusSessionEntity.STATUS_COMPLETED || it.status == FocusSessionEntity.STATUS_BROKEN_EARLY }
+            .sumOf { it.actualDurationSec } / 60
+        val autoLocks = sessions.count { it.status == FocusSessionEntity.STATUS_AUTO_TRIGGERED_LOCK ||
+            (it.blockedAttemptsCount > 0 && it.plannedDurationSec == PreferencesManager.LOCK_DURATION_SEC) }
+
+        val studyFormatted = formatMinutes(studyMinutes)
+        val scrollFormatted = formatMinutes(scrollMinutesFromUsage)
+
+        return when {
+            studyMinutes >= 90 && scrollMinutesFromUsage <= 45 -> DayVerdict(
+                title = "Balanced Day — $studyFormatted Focused vs $scrollFormatted Scrolled",
+                subtitle = "Sprout thrived today with steady, distraction-free focus.",
+                sproutMoodLabel = "Rooted & Calm",
+                studyMinutesToday = studyMinutes,
+                doomscrollLocksToday = autoLocks
+            )
+            studyMinutes >= 30 -> DayVerdict(
+                title = "Steady Progress — $studyFormatted Focused vs $scrollFormatted Scrolled",
+                subtitle = "Good momentum. A calm 12-min lock tomorrow morning will lock it in.",
+                sproutMoodLabel = "Growing Steadily",
+                studyMinutesToday = studyMinutes,
+                doomscrollLocksToday = autoLocks
+            )
+            scrollMinutesFromUsage > 60 -> DayVerdict(
+                title = "Heavy Scroll Day — $studyFormatted Focused vs $scrollFormatted Scrolled",
+                subtitle = "Sprout felt pulled by feeds today. Rest up and start fresh tomorrow.",
+                sproutMoodLabel = "Needs Rest",
+                studyMinutesToday = studyMinutes,
+                doomscrollLocksToday = autoLocks
+            )
+            else -> DayVerdict(
+                title = "Quiet Day — $studyFormatted Focused vs $scrollFormatted Scrolled",
+                subtitle = "Start a 12-minute focus session or add a quick study task to grow Sprout.",
+                sproutMoodLabel = "Resting Calmly",
+                studyMinutesToday = studyMinutes,
+                doomscrollLocksToday = autoLocks
             )
         }
     }
 
     suspend fun seedDefaultsIfNeeded() {
-        val snapshot = preferencesManager.getSnapshot()
-        if (snapshot.seededV2Defaults) return
-
-        val today = LocalDate.now()
-        fun timeMillis(hour: Int, min: Int): Long =
-            today.atTime(LocalTime.of(hour, min)).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val prefs = preferencesManager.getSnapshot()
+        if (prefs.seededV3Defaults) return
 
         if (taskDao.getAllTasks().isEmpty()) {
-            val defaultTasks = listOf(
-                StudyTaskEntity(
-                    title = "DAA — Dynamic Programming & Greedy Proofs",
-                    subjectTag = "DAA",
-                    priority = StudyTaskEntity.PRIORITY_CRITICAL,
-                    estimatedPomodoros = 3,
-                    scheduledTimeEpochMillis = timeMillis(17, 0),
-                    recurrenceRule = StudyTaskEntity.RECURRENCE_DAILY
-                ),
-                StudyTaskEntity(
-                    title = "DBMS — BCNF Normalization & B+ Tree Indexing",
-                    subjectTag = "DBMS",
-                    priority = StudyTaskEntity.PRIORITY_MEDIUM,
-                    estimatedPomodoros = 2,
-                    scheduledTimeEpochMillis = timeMillis(18, 30),
-                    recurrenceRule = StudyTaskEntity.RECURRENCE_DAILY
-                ),
-                StudyTaskEntity(
-                    title = "Data Analytics — Regression & PCA Feature Cleaning",
-                    subjectTag = "DA",
-                    priority = StudyTaskEntity.PRIORITY_MEDIUM,
-                    estimatedPomodoros = 2,
-                    scheduledTimeEpochMillis = timeMillis(20, 0),
-                    recurrenceRule = StudyTaskEntity.RECURRENCE_DAILY
-                ),
-                StudyTaskEntity(
-                    title = "Constitution of India — Fundamental Rights & Writs",
-                    subjectTag = "COI",
-                    priority = StudyTaskEntity.PRIORITY_MEDIUM,
-                    estimatedPomodoros = 1,
-                    scheduledTimeEpochMillis = timeMillis(21, 15),
-                    recurrenceRule = StudyTaskEntity.RECURRENCE_WEEKDAYS
-                ),
-                StudyTaskEntity(
-                    title = "Coding Practice — 2 Graph BFS/Dijkstra Problems",
-                    subjectTag = "Coding",
-                    priority = StudyTaskEntity.PRIORITY_CRITICAL,
-                    estimatedPomodoros = 2,
-                    scheduledTimeEpochMillis = timeMillis(22, 0),
-                    recurrenceRule = StudyTaskEntity.RECURRENCE_DAILY
+            taskDao.insertTasks(
+                listOf(
+                    StudyTaskEntity(
+                        title = "Complete 2 dynamic programming practice problems",
+                        category = StudyTaskEntity.CATEGORY_CODING
+                    ),
+                    StudyTaskEntity(
+                        title = "Revise core architecture notes for 25 minutes",
+                        category = StudyTaskEntity.CATEGORY_STUDY
+                    ),
+                    StudyTaskEntity(
+                        title = "Review starred Important Questions before sleep",
+                        category = StudyTaskEntity.CATEGORY_REMINDER
+                    )
                 )
             )
-            taskDao.insertTasks(defaultTasks)
         }
 
-        if (flashcardDao.getAllFlashcards().isEmpty()) {
-            val defaultCards = listOf(
-                FlashcardEntity(
-                    subjectTag = "DAA",
-                    question = "What is the time complexity of Dijkstra's algorithm with a binary min-heap on V vertices and E edges?",
-                    answer = "O((V + E) log V)",
-                    distractor1 = "O(V^2 log V)",
-                    distractor2 = "O(V * E)",
-                    distractor3 = "O(V + E)"
-                ),
-                FlashcardEntity(
-                    subjectTag = "DBMS",
-                    question = "Which normal form eliminates all transitive functional dependencies of non-prime attributes on candidate keys?",
-                    answer = "Third Normal Form (3NF)",
-                    distractor1 = "First Normal Form (1NF)",
-                    distractor2 = "Second Normal Form (2NF)",
-                    distractor3 = "Fourth Normal Form (4NF)"
-                ),
-                FlashcardEntity(
-                    subjectTag = "COI",
-                    question = "Which Article of the Constitution of India empowers the Supreme Court to issue writs like Habeas Corpus and Mandamus?",
-                    answer = "Article 32",
-                    distractor1 = "Article 19",
-                    distractor2 = "Article 21",
-                    distractor3 = "Article 226"
-                ),
-                FlashcardEntity(
-                    subjectTag = "DA",
-                    question = "In Principal Component Analysis (PCA), the first principal component maximizes what quantity?",
-                    answer = "Projected variance of the data",
-                    distractor1 = "Mean squared classification error",
-                    distractor2 = "L1 sparsity of weights",
-                    distractor3 = "Euclidean distance between centroids"
-                ),
-                FlashcardEntity(
-                    subjectTag = "Coding",
-                    question = "Which data structure guarantees O(1) amortized lookup and O(1) insertion without preserving sorted order?",
-                    answer = "Hash Table",
-                    distractor1 = "AVL Tree",
-                    distractor2 = "Min-Heap",
-                    distractor3 = "Trie"
+        if (questionDao.getAllQuestions().isEmpty()) {
+            questionDao.insertQuestions(
+                listOf(
+                    ImportantQuestionEntity(
+                        category = StudyTaskEntity.CATEGORY_CODING,
+                        question = "When should you prefer a HashMap over a Binary Search Tree?",
+                        answer = "When O(1) average lookup/insert is needed and key ordering or range queries are not required.",
+                        revisionNote = "Watch out for worst-case O(n) hash collisions.",
+                        isStarred = true
+                    ),
+                    ImportantQuestionEntity(
+                        category = StudyTaskEntity.CATEGORY_STUDY,
+                        question = "What is the key idea behind Active Recall vs passive re-reading?",
+                        answer = "Retrieving an answer from memory strengthens neural pathways far more than recognizing text on a page.",
+                        revisionNote = "Test yourself before checking notes.",
+                        isStarred = true
+                    ),
+                    ImportantQuestionEntity(
+                        category = StudyTaskEntity.CATEGORY_CODING,
+                        question = "What is the difference between BFS and DFS space complexity on a tree?",
+                        answer = "BFS uses O(W) queue space (max width); DFS uses O(H) stack space (tree height).",
+                        revisionNote = "Balanced tree: W ≈ N/2, H = log N.",
+                        isStarred = true
+                    )
                 )
             )
-            flashcardDao.insertFlashcards(defaultCards)
         }
 
-        val allRules = appRuleDao.getAllRules()
-        if (allRules.isEmpty()) {
-            val defaultRules = listOf(
-                AppRuleEntity(
-                    packageName = "com.google.android.youtube",
-                    appName = "YouTube",
-                    ruleType = AppRuleEntity.RULE_SHORTS_REELS_ONLY,
-                    scrollThresholdSeconds = 45
-                ),
-                AppRuleEntity(
-                    packageName = "com.instagram.android",
-                    appName = "Instagram",
-                    ruleType = AppRuleEntity.RULE_SHORTS_REELS_ONLY,
-                    scrollThresholdSeconds = 45
-                ),
-                AppRuleEntity(
-                    packageName = "com.twitter.android",
-                    appName = "X (Twitter)",
-                    ruleType = AppRuleEntity.RULE_INTENT_GATE_5S,
-                    scrollThresholdSeconds = 45
-                ),
-                AppRuleEntity(
-                    packageName = "com.reddit.frontpage",
-                    appName = "Reddit",
-                    ruleType = AppRuleEntity.RULE_INTENT_GATE_5S,
-                    scrollThresholdSeconds = 45
-                ),
-                AppRuleEntity(
-                    packageName = "com.android.chrome",
-                    appName = "Chrome",
-                    ruleType = AppRuleEntity.RULE_FULL_BLOCK,
-                    scrollThresholdSeconds = 60
-                ),
-                AppRuleEntity(
-                    packageName = "com.sec.android.app.popupcalculator",
-                    appName = "Samsung Calculator",
-                    ruleType = AppRuleEntity.RULE_WHITELIST_STUDY_TOOL,
-                    scrollThresholdSeconds = 45
-                )
-            )
-            appRuleDao.upsertRules(defaultRules)
-        } else {
-            enforceSingleNonScrollingCustomApp()
-        }
-
-        if (snapshot.examDateEpochMillis == 0L) {
-            val defaultExamMillis = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(21)
-            preferencesManager.setExamSprint(
-                name = "Semester Exams & Coding Sprint",
-                dateEpochMillis = defaultExamMillis,
-                dailyTargetMinutes = 240
-            )
-        }
-
-        reconcileDailyTasksAndAlarms()
-        preferencesManager.markSeededV2Defaults()
-    }
-
-    suspend fun enforceSingleNonScrollingCustomApp() {
-        val whitelisted = appRuleDao.getAllRules()
-            .filter { it.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL }
-        var keptPackage: String? = null
-        whitelisted.forEach { rule ->
-            if (ScrollingAppClassifier.isDisallowedScrollingApp(rule.packageName, rule.appName) ||
-                ScrollingAppClassifier.isPhoneOrCallPackage(rule.packageName)
-            ) {
-                appRuleDao.demoteScrollingWhitelistApp(rule.packageName)
-            } else if (keptPackage == null) {
-                keptPackage = rule.packageName
+        if (monitoredAppDao.getAllApps().isEmpty()) {
+            val defaults = CallAndAppWhitelistPolicy.DEFAULT_MONITORED_SCROLL_PACKAGES.map { (pkg, name) ->
+                MonitoredAppEntity(packageName = pkg, appName = name, isMonitored = true)
             }
+            monitoredAppDao.upsertApps(defaults)
         }
-        if (keptPackage != null) {
-            appRuleDao.clearOtherWhitelistedApps(keptPackage)
-        }
+
+        reconcileAlarms()
+        preferencesManager.markSeededV3Defaults()
     }
 
-    suspend fun notifySystemSurfaces() {
-        runCatching {
-            TileService.requestListeningState(
-                context,
-                ComponentName(context, FocusLockTileService::class.java)
-            )
-        }
-        runCatching {
-            FocusShieldGlanceWidget.refreshAll(context)
+    companion object {
+        fun formatMinutes(minutes: Int): String {
+            val h = minutes / 60
+            val m = minutes % 60
+            return if (h > 0) "${h}h ${m}m" else "${m}m"
         }
     }
 }

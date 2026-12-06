@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -28,23 +29,20 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.shivansh.focusshield.data.local.FocusSessionEntity
-import com.shivansh.focusshield.service.FocusLockForegroundService
+import com.shivansh.focusshield.alarm.NotificationHelper
 import com.shivansh.focusshield.service.ScrollGuardAccessibilityService
-import com.shivansh.focusshield.ui.screens.AnalyticsScreen
-import com.shivansh.focusshield.ui.screens.FlashcardsScreen
-import com.shivansh.focusshield.ui.screens.FocusScreen
-import com.shivansh.focusshield.ui.screens.OnboardingHealthScreen
-import com.shivansh.focusshield.ui.screens.ShieldRulesScreen
-import com.shivansh.focusshield.ui.screens.TasksScreen
-import com.shivansh.focusshield.ui.theme.DarkSlate
+import com.shivansh.focusshield.ui.screens.DayReportScreen
+import com.shivansh.focusshield.ui.screens.HomeScreen
+import com.shivansh.focusshield.ui.screens.RecallScreen
+import com.shivansh.focusshield.ui.screens.ShieldSetupScreen
+import com.shivansh.focusshield.ui.theme.DeepCharcoal
 import com.shivansh.focusshield.ui.theme.FocusShieldIcons
 import com.shivansh.focusshield.ui.theme.FocusShieldTheme
-import com.shivansh.focusshield.ui.theme.NeonGreen
-import com.shivansh.focusshield.ui.theme.NeonGreenDim
-import com.shivansh.focusshield.ui.theme.PitchBlack
+import com.shivansh.focusshield.ui.theme.SoftSageDim
+import com.shivansh.focusshield.ui.theme.SoftSageGreen
 import com.shivansh.focusshield.ui.theme.TextPrimary
 import com.shivansh.focusshield.ui.theme.TextSecondary
+import com.shivansh.focusshield.ui.theme.WarmSlate
 import com.shivansh.focusshield.ui.viewmodel.FocusShieldViewModel
 import kotlinx.coroutines.runBlocking
 
@@ -53,12 +51,10 @@ sealed class FocusTab(
     val label: String,
     val icon: ImageVector
 ) {
-    data object Focus : FocusTab("focus", "Focus", FocusShieldIcons.Shield)
-    data object Tasks : FocusTab("tasks", "Tasks", FocusShieldIcons.Tasks)
-    data object Flashcards : FocusTab("flashcards", "Recall", FocusShieldIcons.Flashcards)
-    data object Rules : FocusTab("rules", "Rules", FocusShieldIcons.Apps)
-    data object Analytics : FocusTab("analytics", "Insights", FocusShieldIcons.Analytics)
-    data object HealthCheck : FocusTab("health_check", "Health", FocusShieldIcons.Shield)
+    data object Home : FocusTab("home", "Home", FocusShieldIcons.SproutLeaf)
+    data object Recall : FocusTab("recall", "Recall", FocusShieldIcons.RecallBook)
+    data object DayReport : FocusTab("report", "Day Report", FocusShieldIcons.DayReport)
+    data object ShieldSetup : FocusTab("setup", "Shield Setup", FocusShieldIcons.ShieldSetup)
 }
 
 class MainActivity : ComponentActivity() {
@@ -66,156 +62,123 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleRoutineDeepLink(intent)
 
         val app = application as FocusShieldApp
-        val showOnboarding = runBlocking {
-            val prefs = app.container.lockEngine.getSnapshot()
-            !prefs.onboardingDismissed && !ScrollGuardAccessibilityService.isServiceEnabled(this@MainActivity)
+        val requestedTab = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_TAB)
+        val initialTab = when {
+            requestedTab == "report" -> FocusTab.DayReport.route
+            runBlocking {
+                val prefs = app.container.lockEngine.getSnapshot()
+                !prefs.onboardingDismissed && !ScrollGuardAccessibilityService.isServiceEnabled(this@MainActivity)
+            } -> FocusTab.ShieldSetup.route
+            else -> FocusTab.Home.route
         }
 
         setContent {
             FocusShieldTheme {
-                FocusShieldRoot(startOnOnboarding = showOnboarding)
+                FocusShieldAppShell(initialRoute = initialTab, requestedTab = requestedTab)
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleRoutineDeepLink(intent)
-    }
-
-    /**
-     * Module D2: Handles focusshield://action?type=lock&minutes=12&subject=DAA
-     * from Samsung Modes & Routines.
-     */
-    private fun handleRoutineDeepLink(intent: Intent?) {
-        val data = intent?.data ?: return
-        if (data.scheme != "focusshield" || data.host != "action") return
-        val type = data.getQueryParameter("type") ?: "lock"
-        if (type == "lock") {
-            val minutes = data.getQueryParameter("minutes")?.toIntOrNull()?.coerceIn(1, 180) ?: 12
-            val subject = data.getQueryParameter("subject")
-            FocusLockForegroundService.startSession(
-                context = this,
-                mode = FocusSessionEntity.MODE_ANTI_SCROLL_LOCK,
-                durationMinutes = minutes,
-                triggerSource = "ROUTINE_URI",
-                explicitSubjectTag = subject,
-                showOverlayImmediately = false
-            )
-        }
+        setIntent(intent)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FocusShieldRoot(startOnOnboarding: Boolean) {
+fun FocusShieldAppShell(
+    initialRoute: String,
+    requestedTab: String?
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = backStackEntry?.destination
     val viewModel: FocusShieldViewModel = viewModel(factory = FocusShieldViewModel.Factory)
 
+    LaunchedEffect(requestedTab) {
+        if (requestedTab == "report") {
+            navController.navigate(FocusTab.DayReport.route) { launchSingleTop = true }
+        }
+    }
+
     val tabs = listOf(
-        FocusTab.Focus,
-        FocusTab.Tasks,
-        FocusTab.Flashcards,
-        FocusTab.Rules,
-        FocusTab.Analytics
+        FocusTab.Home,
+        FocusTab.Recall,
+        FocusTab.DayReport,
+        FocusTab.ShieldSetup
     )
 
-    val startRoute = if (startOnOnboarding) FocusTab.HealthCheck.route else FocusTab.Focus.route
-
     Scaffold(
-        containerColor = PitchBlack,
+        containerColor = DeepCharcoal,
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = "FocusShield v2",
+                        text = "FocusShield",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = TextPrimary
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = PitchBlack,
+                    containerColor = DeepCharcoal,
                     titleContentColor = TextPrimary
                 )
             )
         },
         bottomBar = {
-            if (currentDest?.route != FocusTab.HealthCheck.route) {
-                NavigationBar(containerColor = DarkSlate) {
-                    tabs.forEach { tab ->
-                        val selected = currentDest?.hierarchy?.any { it.route == tab.route } == true
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
+            NavigationBar(containerColor = WarmSlate) {
+                tabs.forEach { tab ->
+                    val selected = currentDest?.hierarchy?.any { it.route == tab.route } == true
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = {
+                            navController.navigate(tab.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
                                 }
-                            },
-                            icon = { Icon(imageVector = tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = NeonGreen,
-                                selectedTextColor = NeonGreen,
-                                indicatorColor = NeonGreenDim,
-                                unselectedIconColor = TextSecondary,
-                                unselectedTextColor = TextSecondary
-                            )
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = { Icon(imageVector = tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = SoftSageGreen,
+                            selectedTextColor = SoftSageGreen,
+                            indicatorColor = SoftSageDim,
+                            unselectedIconColor = TextSecondary,
+                            unselectedTextColor = TextSecondary
                         )
-                    }
+                    )
                 }
             }
         }
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = startRoute,
+            startDestination = initialRoute,
             modifier = Modifier.padding(innerPadding)
         ) {
-            composable(FocusTab.Focus.route) {
-                FocusScreen(
+            composable(FocusTab.Home.route) {
+                HomeScreen(
                     viewModel = viewModel,
-                    onOpenHealthCheck = {
-                        navController.navigate(FocusTab.HealthCheck.route) { launchSingleTop = true }
+                    onGoToSetup = {
+                        navController.navigate(FocusTab.ShieldSetup.route) { launchSingleTop = true }
                     }
                 )
             }
-            composable(FocusTab.Tasks.route) {
-                TasksScreen(viewModel = viewModel)
+            composable(FocusTab.Recall.route) {
+                RecallScreen(viewModel = viewModel)
             }
-            composable(FocusTab.Flashcards.route) {
-                FlashcardsScreen(viewModel = viewModel)
+            composable(FocusTab.DayReport.route) {
+                DayReportScreen(viewModel = viewModel)
             }
-            composable(FocusTab.Rules.route) {
-                ShieldRulesScreen(viewModel = viewModel)
-            }
-            composable(FocusTab.Analytics.route) {
-                AnalyticsScreen(
-                    viewModel = viewModel,
-                    onOpenHealthCheck = {
-                        navController.navigate(FocusTab.HealthCheck.route) { launchSingleTop = true }
-                    }
-                )
-            }
-            composable(FocusTab.HealthCheck.route) {
-                OnboardingHealthScreen(
-                    viewModel = viewModel,
-                    onContinueToFocus = {
-                        navController.navigate(FocusTab.Focus.route) {
-                            popUpTo(FocusTab.HealthCheck.route) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    }
-                )
+            composable(FocusTab.ShieldSetup.route) {
+                ShieldSetupScreen(viewModel = viewModel)
             }
         }
     }

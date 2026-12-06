@@ -1,37 +1,22 @@
-# FocusShield v2.0 — Adaptive Study Execution, Anti-Doomscroll & Cognitive Retention
+# FocusShield — Calm Study Focus & Smart Anti-Doomscroll (v3.0)
 
-FocusShield v2.0 is an offline-first Android productivity, study execution, and anti-doomscroll enforcement system tailored for **Samsung Galaxy (One UI 9.0 / Android 17)** with a strict AMOLED `#000000` design system.
+FocusShield is an eye-comfort, offline-first Android study companion and smart Reels/Shorts doomscroll guard for **Samsung Galaxy (One UI 9.0 / Android 17)**.
 
-## Downloading & Updating from GitHub Releases
+## Download & Update from GitHub Releases
 1. On your phone, open **https://github.com/shivanshSWE-cmd/FocusShield/releases/latest**
-2. Download **`FocusShield-v2.0.0.apk`** and tap to install over your existing FocusShield install (keeps `applicationId = com.focusshield.app` so tasks and data migrate cleanly via Room `MIGRATION_1_2`).
+2. Download **`FocusShield-v3.0.0.apk`** and tap to install.
 
 ---
 
-## What's Fixed & Upgraded in v2.0
-### Auto-Lock Scroll Threshold Fix (`ScrollGuardAccessibilityService`)
-- **Fixed premature dwell reset:** Replaced the strict `4.5s` reset with a **15-second dwell decay** so pausing briefly to read a post or watch a clip does not reset your accumulated scroll timer.
-- **Fixed missed ViewPager2 / Compose / Chrome scroll events:** No longer drops `TYPE_VIEW_SCROLLED` events when `scrollDeltaY == 0` or `-1`, and samples throttled `TYPE_WINDOW_CONTENT_CHANGED` events on scrollable views.
-- **Sliding 60s velocity window:** Triggers a lock if continuous scroll dwell reaches your threshold (`30s–120s`, default `45s`) **or** rapid flick velocity exceeds `18` scroll bursts/min.
-- **IME / SystemUI resilience:** Transient Samsung Keyboard (`honeyboard`) and notification shade events no longer wipe active scroll tracking.
-
-### v2.0 Modules
-- **Module A — Multi-Layered Shield:**
-  - `SHORTS_REELS_ONLY`: Surgical `AccessibilityNodeInfo` detection of YouTube Shorts & Instagram Reels (`GLOBAL_ACTION_BACK` + AMOLED toast; 3 blocks in 5 minutes escalates to a 12m lock).
-  - `INTENT_GATE_5S`: 5-second breathing gate + 12-character study purpose for a 5-minute pass, followed by auto-lock.
-  - `FULL_BLOCK` & `WHITELIST_STUDY_TOOL`: Full quarantine or zero-unlock Study Utility Dock.
-  - **Escalating Cooldown Penalty:** Early aborts multiply same-day auto-locks (`1x -> 2x -> 4x`: 12m → 24m → 48m), resetting at `04:00 AM`.
-- **Module B — Study Execution:** `12m Anti-Scroll Lock`, `25m Pomodoro`, `50m Deep Flow`, `45m Exam Sprint`, live **Cyber-Circuit** growth canvas, and draggable **Floating Countdown Pill (`MM:SS`)** when using whitelisted study utilities.
-- **Module C — Cognitive Retention:** 3-Question Flashcard Unlock Gate, Quick Card & Bulk `|` / `::` importer, 12-Min Rapid Quiz (SM-2), automated Ebbinghaus spaced-repetition alarms (`+1d, +3d, +7d, +21d`), and **Morning Study Proof Alarm**.
-- **Module D — One UI Integrations & Anti-Bypass:**
-  - **Quick Settings Tile** (`FocusLockTileService`) showing live remaining time.
-  - **Glance Home Screen Widget** (`FocusShieldGlanceWidget`) with 1-tap `Lock 12m`.
-  - **Samsung Modes & Routines:** Supports `focusshield://action?type=lock&minutes=12&subject=DAA` and broadcast `com.shivansh.focusshield.ACTION_ROUTINE_LOCK`.
-  - **Settings Tamper Guard:** Blocks App Info, Accessibility, Device Admin, and Date & Time settings while locked.
-
----
-
-## One UI 9.0 / Android 17 Post-Install Setup (Sideloaded APK)
-1. Tap **Settings > Accessibility > Installed apps > FocusShield Scroll Guard** once to trigger the Restricted Setting prompt, then dismiss.
-2. Open **Settings > Apps > FocusShield > 3-dot menu (⋮) > Allow restricted settings**.
-3. Open **FocusShield > Insights > One UI 9.0 Health Check** to verify Accessibility, Display Over Other Apps, Notifications, Exact Alarms, and **Battery > Unrestricted**.
+## Core Design & Features (v3.0)
+- **Eye-Comfort Warm OLED Palette:** Deep Charcoal (`#121417`), Warm Slate (`#1B1F24`), Soft Sage Green (`#6BCB77`), Muted Sky Blue (`#64B5F6`), and Warm Coral (`#E57373`).
+- **Sprout Companion Mascot:** Interactive animated tree mascot reacting to Idle, Focusing (soft glow + growing leaves), Reels Warning (worried drooping leaves), and Sleepy (falling leaf after early exit).
+- **Smart Conditional Reels & Shorts Detection:**
+  - Never blocks YouTube or Instagram on launch, and never interrupts long-form YouTube videos, search, or Instagram DMs.
+  - Inspects `AccessibilityNodeInfo` for short-form vertical feeds (`reel_recycler`, `shorts_player`, `clips_viewer`, `reel_viewer`) and triggers a **12-Minute Scroll Lock** only after **>90s continuous Reels/Shorts scrolling** OR **>8 consecutive swipes within 2 minutes**.
+- **Strict Phone Call + Single-App Whitelist:**
+  - All system dialer / in-call packages (`com.samsung.android.incallui`, `com.samsung.android.dialer`, `com.android.server.telecom`, default `ROLE_DIALER`) stay completely unblocked.
+  - Allows picking **1 non-scrolling utility app** (social, video, and browser apps are automatically disabled from selection) and collapses the lock overlay to a tiny top-corner pill while inside that app.
+- **Simple Study, Coding & Quick 5–15m Reminders:** One-tap `+5 min`, `+10 min`, `+15 min` exact reminders (`AlarmManager.setExactAndAllowWhileIdle`) with **Done** and **Start 12m Lock** notification actions.
+- **Important Questions Vault (`Recall`):** Starred Study & Coding Q&A vault with flashcard flip mode and optional 3-question early-unlock challenge.
+- **Night Summary Report (`9:30 PM` + `Day Report`):** Combines `UsageStatsManager` daily phone screen time & scrolling time with FocusShield study minutes for an end-of-day **"How Was My Day?"** verdict.

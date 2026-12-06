@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.sp
 val FocusShieldTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 44.sp,
         lineHeight = 50.sp,
         letterSpacing = (-0.5).sp,
@@ -17,7 +17,7 @@ val FocusShieldTypography = Typography(
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
         lineHeight = 28.sp
     ),
@@ -41,10 +41,10 @@ val FocusShieldTypography = Typography(
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.3.sp,
         fontFeatureSettings = "tnum"
     )
 )

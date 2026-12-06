@@ -2,26 +2,31 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Exact Study Task & Spaced-Repetition Alarms -->
+    <!-- Screen Time & Nightly Summary -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- Exact Study / Quick 5-15m Reminders & Nightly Briefing -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <!-- Notifications -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Non-dismissible Full-Screen Lock Overlay & Floating Utility Pill -->
+    <!-- Lock Overlay & Single-App Corner Pill -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Special-Use Foreground Service -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
-    <!-- Reboot Persistence & One UI Unrestricted Battery -->
+    <!-- Persistence & One UI Battery Exemption -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Installed Apps Shield Rules & Study Utility Dock -->
+    <!-- Installed Apps & Dialer Queries -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
@@ -30,6 +35,13 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_BROWSER" />
         </intent>
     </queries>
 
@@ -53,18 +65,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Samsung Modes & Routines / Deep-Link Automation URI -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:host="action"
-                    android:scheme="focusshield" />
-            </intent-filter>
         </activity>
 
-        <!-- Fallback Full-Screen Lock Activity -->
+        <!-- Full-screen Calm Charcoal Lock Fallback Activity -->
         <activity
             android:name=".ui.screens.LockOverlayActivity"
             android:excludeFromRecents="true"
@@ -76,18 +79,7 @@
             android:theme="@style/Theme.FocusShield"
             android:turnScreenOn="true" />
 
-        <!-- Morning Study Proof Alarm Activity (3-Flashcard / Math Dismissal Gate) -->
-        <activity
-            android:name=".ui.screens.MorningAlarmActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleInstance"
-            android:showWhenLocked="true"
-            android:taskAffinity=""
-            android:theme="@style/Theme.FocusShield"
-            android:turnScreenOn="true" />
-
-        <!-- Module A: Accessibility Scroll & Surgical Shorts Blocker -->
+        <!-- Smart Conditional Reels/Shorts Doomscroll & Single-App / Call Whitelist Service -->
         <service
             android:name=".service.ScrollGuardAccessibilityService"
             android:exported="true"
@@ -101,7 +93,7 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
-        <!-- Module B & D: Special-Use Foreground Enforcement Service -->
+        <!-- Special-Use Foreground Enforcement & Corner Pill Service -->
         <service
             android:name=".service.FocusLockForegroundService"
             android:exported="false"
@@ -111,39 +103,15 @@
                 android:value="digital_wellbeing_focus_enforcement" />
         </service>
 
-        <!-- Module D1: One UI Quick Settings Tile -->
-        <service
-            android:name=".service.FocusLockTileService"
-            android:exported="true"
-            android:icon="@drawable/ic_shield_notification"
-            android:label="@string/tile_label"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-
-        <!-- Exact Study Task, Spaced-Repetition, Morning Alarm & Notification Action Receiver -->
+        <!-- Study Reminder, Quick Nudge & 9:30 PM Night Summary Receiver -->
         <receiver
             android:name=".receiver.StudyAlarmReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.shivansh.focusshield.ACTION_STUDY_REMINDER" />
-                <action android:name="com.shivansh.focusshield.ACTION_SPACED_REVISION" />
-                <action android:name="com.shivansh.focusshield.ACTION_MORNING_PROOF_ALARM" />
-                <action android:name="com.shivansh.focusshield.ACTION_INTENT_PASS_EXPIRED" />
+                <action android:name="com.shivansh.focusshield.ACTION_NIGHT_SUMMARY" />
                 <action android:name="com.shivansh.focusshield.ACTION_MARK_DONE" />
                 <action android:name="com.shivansh.focusshield.ACTION_START_FOCUS_LOCK" />
-            </intent-filter>
-        </receiver>
-
-        <!-- Module D2: Samsung Modes & Routines Exported Broadcast Receiver -->
-        <receiver
-            android:name=".receiver.FocusRoutineReceiver"
-            android:exported="true"
-            tools:ignore="ExportedReceiver">
-            <intent-filter>
-                <action android:name="com.shivansh.focusshield.ACTION_ROUTINE_LOCK" />
             </intent-filter>
         </receiver>
 
@@ -157,19 +125,6 @@
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
-        </receiver>
-
-        <!-- Module D3: Glance Home Screen Widget -->
-        <receiver
-            android:name=".widget.FocusShieldWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_name">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/focus_widget_info" />
         </receiver>
     </application>
 

@@ -11,11 +11,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-/**
- * Direct-boot aware BootReceiver:
- * - On LOCKED_BOOT_COMPLETED, checks device-protected lock timestamp and resumes FGS immediately.
- * - On BOOT_COMPLETED / MY_PACKAGE_REPLACED (user unlocked), reconciles all Room tasks, alarms & FGS.
- */
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -29,12 +24,8 @@ class BootReceiver : BroadcastReceiver() {
 
         val app = context.applicationContext as? FocusShieldApp ?: return
         val userManager = context.getSystemService(UserManager::class.java)
-        val isUnlocked = userManager?.isUserUnlocked != false
-
-        if (!isUnlocked) {
-            // Before credential unlock, check device-protected storage lock timestamp
-            val lockEnd = app.container.preferencesManager.getDirectBootLockEndTime()
-            if (lockEnd > System.currentTimeMillis()) {
+        if (userManager?.isUserUnlocked == false) {
+            if (app.container.preferencesManager.getDirectBootLockEndTime() > System.currentTimeMillis()) {
                 FocusLockForegroundService.resumeIfActive(context)
             }
             return
@@ -43,12 +34,12 @@ class BootReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                app.container.lockEngine.reconcileDailyTasksAndAlarms()
+                app.container.lockEngine.reconcileAlarms()
                 val snapshot = app.container.lockEngine.getSnapshot()
                 if (snapshot.isLockActive()) {
                     FocusLockForegroundService.resumeIfActive(context)
                 } else if (snapshot.lockEndTimeEpochMillis > 0L) {
-                    app.container.lockEngine.completeActiveSessionIfExpired()
+                    app.container.lockEngine.completeActiveLockIfExpired()
                 }
             } finally {
                 pendingResult.finish()

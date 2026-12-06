@@ -2,6 +2,7 @@ package com.shivansh.focusshield.ui.screens
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -15,10 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.shivansh.focusshield.FocusShieldApp
 import com.shivansh.focusshield.MainActivity
-import com.shivansh.focusshield.data.local.AppRuleEntity
-import com.shivansh.focusshield.data.local.FlashcardEntity
-import com.shivansh.focusshield.domain.PenaltyCalculator
-import com.shivansh.focusshield.domain.ScrollingAppClassifier
+import com.shivansh.focusshield.data.local.ImportantQuestionEntity
 import com.shivansh.focusshield.service.FocusLockForegroundService
 import com.shivansh.focusshield.ui.theme.FocusShieldTheme
 import kotlinx.coroutines.delay
@@ -34,7 +32,7 @@ class LockOverlayActivity : ComponentActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    // Blocked during active lock
+                    // Blocked while 12-minute lock is active
                 }
             }
         )
@@ -42,15 +40,11 @@ class LockOverlayActivity : ComponentActivity() {
         setContent {
             FocusShieldTheme {
                 val prefs by app.container.lockEngine.preferencesFlow.collectAsState(initial = null)
-                val allRules by app.container.database.appRuleDao().observeAllRules()
-                    .collectAsState(initial = emptyList())
-                var gateCards by remember { mutableStateOf<List<FlashcardEntity>>(emptyList()) }
+                var challengeQuestions by remember { mutableStateOf<List<ImportantQuestionEntity>>(emptyList()) }
                 var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
                 LaunchedEffect(Unit) {
-                    gateCards = app.container.database.flashcardDao()
-                        .getDueFlashcards(System.currentTimeMillis(), 10)
-                        .ifEmpty { app.container.database.flashcardDao().getRandomFlashcards(6) }
+                    challengeQuestions = app.container.database.importantQuestionDao().getChallengeQuestions(6)
                     while (true) {
                         nowMillis = System.currentTimeMillis()
                         delay(1000L)
@@ -62,7 +56,7 @@ class LockOverlayActivity : ComponentActivity() {
 
                 LaunchedEffect(current, remaining) {
                     if (current != null && remaining <= 0L) {
-                        app.container.lockEngine.completeActiveSessionIfExpired()
+                        app.container.lockEngine.completeActiveLockIfExpired()
                         finish()
                     }
                 }
@@ -73,19 +67,10 @@ class LockOverlayActivity : ComponentActivity() {
                         plannedDurationSec = current.plannedDurationSec,
                         activeTaskTitle = current.activeTaskTitle,
                         triggerSource = current.activeTriggerSource,
-                        penaltyMultiplier = PenaltyCalculator.effectiveMultiplier(
-                            current.currentDayPenaltyMultiplier,
-                            current.penaltyDayKey
-                        ),
-                        whitelistedTools = allRules
-                            .filter {
-                                it.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL &&
-                                    !ScrollingAppClassifier.isDisallowedScrollingApp(it.packageName, it.appName) &&
-                                    !ScrollingAppClassifier.isPhoneOrCallPackage(it.packageName)
-                            }
-                            .take(1),
-                        gateFlashcards = gateCards,
-                        onReturnToStudy = {
+                        allowedAppName = current.allowedSingleAppName,
+                        requireQuestionsUnlock = current.requireQuestionsToUnlockEarly,
+                        challengeQuestions = challengeQuestions,
+                        onReturnToFocusShield = {
                             FocusLockForegroundService.hideOverlay(this@LockOverlayActivity)
                             startActivity(
                                 Intent(this@LockOverlayActivity, MainActivity::class.java).apply {
@@ -94,12 +79,20 @@ class LockOverlayActivity : ComponentActivity() {
                             )
                             finish()
                         },
-                        onLaunchStudyTool = {
-                            FocusLockForegroundService.collapseToPill(this@LockOverlayActivity)
-                            finish()
+                        onOpenAllowedApp = {
+                            val pkg = current.allowedSingleAppPackage
+                            val launch = if (pkg.isNotBlank()) packageManager.getLaunchIntentForPackage(pkg) else null
+                            if (launch != null) {
+                                FocusLockForegroundService.collapseToPill(this@LockOverlayActivity)
+                                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                startActivity(launch)
+                                finish()
+                            } else {
+                                Toast.makeText(this@LockOverlayActivity, "Utility app unavailable", Toast.LENGTH_SHORT).show()
+                            }
                         },
-                        onEmergencyAbort = {
-                            FocusLockForegroundService.emergencyAbort(this@LockOverlayActivity)
+                        onEmergencyUnlock = {
+                            FocusLockForegroundService.emergencyUnlock(this@LockOverlayActivity)
                             finish()
                         }
                     )

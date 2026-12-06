@@ -14,7 +14,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 3
-        versionName = "2.1.0"
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -72,7 +72,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.service)
     implementation(libs.androidx.activity.compose)
 
-    // Compose Material 3 BOM
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
@@ -81,24 +80,13 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.core)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
-    // Navigation
     implementation(libs.androidx.navigation.compose)
 
-    // Room Database (Tasks, Sessions, Flashcards, Rules, Distraction Logs)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
-    // DataStore Preferences
     implementation(libs.androidx.datastore.preferences)
-
-    // WorkManager
     implementation(libs.androidx.work.runtime.ktx)
-
-    // Glance Home Screen App Widget
-    implementation(libs.androidx.glance.appwidget)
-    implementation(libs.androidx.glance.material3)
-
-    // Coroutines
     implementation(libs.kotlinx.coroutines.android)
 }

@@ -2,32 +2,26 @@ package com.shivansh.focusshield.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val PitchBlack = Color(0xFF000000)
-val DarkSlate = Color(0xFF0D1117)
-val DarkSlateElevated = Color(0xFF161B22)
-val SlateBorder = Color(0xFF1F2937)
+val DeepCharcoal = Color(0xFF121417)
+val WarmSlate = Color(0xFF1B1F24)
+val WarmSlateElevated = Color(0xFF22272E)
+val SubtleBorder = Color(0xFF2A3038)
 
-val NeonGreen = Color(0xFF00E676)
-val NeonGreenDim = Color(0xFF004D28)
+val SoftSageGreen = Color(0xFF6BCB77)
+val SoftSageDim = Color(0xFF1E3624)
 
-val ElectricCyan = Color(0xFF00B0FF)
-val ElectricCyanDim = Color(0xFF003B57)
+val MutedSkyBlue = Color(0xFF64B5F6)
+val MutedSkyDim = Color(0xFF1D3144)
 
-val CrimsonWarning = Color(0xFFFF1744)
-val CrimsonDim = Color(0xFF4A0816)
+val WarmCoral = Color(0xFFE57373)
+val WarmCoralDim = Color(0xFF3E2225)
 
-val AmberAlert = Color(0xFFFFAB00)
-val AmberDim = Color(0xFF4A3200)
+val TextPrimary = Color(0xFFE6E8EB)
+val TextSecondary = Color(0xFF9AA0A6)
+val TextMuted = Color(0xFF6E747B)
 
-val TextPrimary = Color(0xFFF0F6FC)
-val TextSecondary = Color(0xFF8B949E)
-val TextMuted = Color(0xFF6E7681)
-
-fun subjectColor(tag: String): Color = when (tag.uppercase()) {
-    "DAA" -> NeonGreen
-    "DBMS" -> ElectricCyan
-    "DA", "DATA ANALYTICS" -> AmberAlert
-    "COI", "CONSTITUTION" -> Color(0xFFE040FB)
-    "CODING" -> Color(0xFF00E5FF)
-    else -> ElectricCyan
+fun categoryColor(category: String): Color = when (category.lowercase()) {
+    "coding" -> MutedSkyBlue
+    "reminder" -> WarmCoral
+    else -> SoftSageGreen
 }

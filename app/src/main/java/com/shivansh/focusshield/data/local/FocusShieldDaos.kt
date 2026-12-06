@@ -1,0 +1,115 @@
+package com.shivansh.focusshield.data.local
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface StudyTaskDao {
+    @Query("SELECT * FROM study_tasks ORDER BY isCompleted ASC, scheduledTimeEpochMillis ASC, id DESC")
+    fun observeAllTasks(): Flow<List<StudyTaskEntity>>
+
+    @Query("SELECT * FROM study_tasks ORDER BY isCompleted ASC, id DESC")
+    suspend fun getAllTasks(): List<StudyTaskEntity>
+
+    @Query("SELECT * FROM study_tasks WHERE id = :taskId LIMIT 1")
+    suspend fun getTaskById(taskId: Long): StudyTaskEntity?
+
+    @Query("SELECT * FROM study_tasks WHERE isCompleted = 0 ORDER BY scheduledTimeEpochMillis ASC, id DESC LIMIT 1")
+    suspend fun getNextPendingTask(): StudyTaskEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTask(task: StudyTaskEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTasks(tasks: List<StudyTaskEntity>)
+
+    @Update
+    suspend fun updateTask(task: StudyTaskEntity)
+
+    @Delete
+    suspend fun deleteTask(task: StudyTaskEntity)
+}
+
+@Dao
+interface ImportantQuestionDao {
+    @Query("SELECT * FROM important_questions ORDER BY isStarred DESC, id DESC")
+    fun observeAllQuestions(): Flow<List<ImportantQuestionEntity>>
+
+    @Query("SELECT * FROM important_questions ORDER BY isStarred DESC, RANDOM() LIMIT :limit")
+    suspend fun getChallengeQuestions(limit: Int = 6): List<ImportantQuestionEntity>
+
+    @Query("SELECT * FROM important_questions")
+    suspend fun getAllQuestions(): List<ImportantQuestionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQuestion(question: ImportantQuestionEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQuestions(questions: List<ImportantQuestionEntity>)
+
+    @Update
+    suspend fun updateQuestion(question: ImportantQuestionEntity)
+
+    @Delete
+    suspend fun deleteQuestion(question: ImportantQuestionEntity)
+}
+
+@Dao
+interface FocusSessionDao {
+    @Query("SELECT * FROM focus_sessions ORDER BY startTimeEpochMillis DESC LIMIT 60")
+    fun observeRecentSessions(): Flow<List<FocusSessionEntity>>
+
+    @Query("SELECT * FROM focus_sessions WHERE startTimeEpochMillis >= :sinceMillis ORDER BY startTimeEpochMillis DESC")
+    fun observeSessionsSince(sinceMillis: Long): Flow<List<FocusSessionEntity>>
+
+    @Query("SELECT * FROM focus_sessions WHERE startTimeEpochMillis >= :sinceMillis ORDER BY startTimeEpochMillis DESC")
+    suspend fun getSessionsSince(sinceMillis: Long): List<FocusSessionEntity>
+
+    @Query("SELECT * FROM focus_sessions WHERE id = :sessionId LIMIT 1")
+    suspend fun getSessionById(sessionId: Long): FocusSessionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSession(session: FocusSessionEntity): Long
+
+    @Query(
+        """
+        UPDATE focus_sessions
+        SET actualDurationSec = :actualDurationSec,
+            endTimeEpochMillis = :endTimeEpochMillis,
+            status = :status
+        WHERE id = :sessionId
+        """
+    )
+    suspend fun finishSession(
+        sessionId: Long,
+        actualDurationSec: Int,
+        endTimeEpochMillis: Long,
+        status: String
+    )
+
+    @Query("UPDATE focus_sessions SET blockedAttemptsCount = blockedAttemptsCount + 1 WHERE id = :sessionId")
+    suspend fun incrementBlockedAttempts(sessionId: Long)
+}
+
+@Dao
+interface MonitoredAppDao {
+    @Query("SELECT * FROM monitored_apps ORDER BY isMonitored DESC, appName ASC")
+    fun observeAllApps(): Flow<List<MonitoredAppEntity>>
+
+    @Query("SELECT * FROM monitored_apps WHERE isMonitored = 1")
+    suspend fun getMonitoredApps(): List<MonitoredAppEntity>
+
+    @Query("SELECT * FROM monitored_apps")
+    suspend fun getAllApps(): List<MonitoredAppEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertApp(app: MonitoredAppEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertApps(apps: List<MonitoredAppEntity>)
+}

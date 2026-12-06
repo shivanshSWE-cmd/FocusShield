@@ -9,13 +9,9 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.Toast
 import com.shivansh.focusshield.FocusShieldApp
-import com.shivansh.focusshield.data.local.AppRuleEntity
-import com.shivansh.focusshield.data.local.DistractionLogEntity
-import com.shivansh.focusshield.data.local.FocusSessionEntity
 import com.shivansh.focusshield.data.local.FocusShieldPreferences
-import com.shivansh.focusshield.domain.ScrollingAppClassifier
+import com.shivansh.focusshield.domain.CallAndAppWhitelistPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,42 +19,69 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Module A: Multi-Layered Anti-Scroll, Surgical Shorts Blocker & Anti-Bypass Guard.
+ * Smart Conditional Reels/Shorts Doomscroll Guard & Single-App / Phone Call Enforcer.
  *
- * Fixes v1.0 auto-lock threshold failures by:
- * 1. Retaining scroll dwell sessions across realistic 15-second reading/viewing pauses
- *    (instead of resetting after 4.5s).
- * 2. Tracking a 60-second sliding scroll velocity window (>= 18 rapid scroll bursts/min).
- * 3. Accepting TYPE_VIEW_SCROLLED even when ViewPager2/Compose/WebView emits -1 or 0 deltas,
- *    plus throttled TYPE_WINDOW_CONTENT_CHANGED inside target distraction feeds.
- * 4. Ignoring transient IME keyboard & SystemUI shade overlays during scroll tracking.
+ * - Never blocks YouTube or Instagram on launch.
+ * - Normal YouTube long-form videos, search, and Instagram DMs stay 100% uninterrupted.
+ * - Triggers 12-Minute Lock ONLY if the user continuously doomscrolls Shorts/Reels for >90s
+ *   OR swipes >8 consecutive Shorts/Reels within a 2-minute window.
+ * - Always allows phone calls; allows strictly 1 chosen non-scrolling utility app (collapsing
+ *   lock overlay into a small corner pill while inside that app).
  */
 class ScrollGuardAccessibilityService : AccessibilityService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val handler = Handler(Looper.getMainLooper())
 
     @Volatile
-    private var cachedPrefs: FocusShieldPreferences = FocusShieldPreferences()
+    private var cachedPrefs = FocusShieldPreferences()
 
     @Volatile
-    private var cachedRules: Map<String, AppRuleEntity> = emptyMap()
+    private var monitoredPackages: Set<String> = emptySet()
 
-    // Scroll dwell & velocity state
-    private var activeScrollPackage: String? = null
-    private var scrollSessionStartElapsedMs: Long = 0L
-    private var lastScrollActivityElapsedMs: Long = 0L
-    private var lastContentEventElapsedMs: Long = 0L
-    private val scrollBurstTimestampsMs = ArrayDeque<Long>()
+    @Volatile
+    private var allowedCallPackages: Set<String> = emptySet()
 
-    // Debounce timers
+    // Conditional Reels/Shorts doomscroll session state
+    private var activeShortFeedPkg: String? = null
+    private var shortFeedStartElapsedMs: Long = 0L
+    private var lastShortFeedSeenElapsedMs: Long = 0L
+    private var lastSwipeRecordedElapsedMs: Long = 0L
+    private val swipeTimestampsMs = ArrayDeque<Long>()
+
     private var lastInterventionElapsedMs: Long = 0L
-    private var lastShortsBackElapsedMs: Long = 0L
-    private var lastIntentGateElapsedMs: Long = 0L
-    private var lastForegroundPackage: String = ""
+
+    private val dwellCheckRunnable = object : Runnable {
+        override fun run() {
+            val pkg = activeShortFeedPkg ?: return
+            val prefs = cachedPrefs
+            if (prefs.isLockActive()) {
+                resetShortFeedTracking()
+                return
+            }
+
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val root = rootInActiveWindow
+            val rootPkg = root?.packageName?.toString()
+            if (rootPkg == pkg && ShortsDetector.isShortFormFeedActive(pkg, root)) {
+                lastShortFeedSeenElapsedMs = nowElapsed
+                val continuousMs = nowElapsed - shortFeedStartElapsedMs
+                if (continuousMs > DOOMSCROLL_TIME_LIMIT_MS) {
+                    triggerDoomscrollLock(pkg, nowElapsed)
+                    return
+                }
+                handler.postDelayed(this, DWELL_POLL_INTERVAL_MS)
+            } else if (nowElapsed - lastShortFeedSeenElapsedMs > SHORT_FEED_EXIT_GRACE_MS) {
+                resetShortFeedTracking()
+            } else {
+                handler.postDelayed(this, DWELL_POLL_INTERVAL_MS)
+            }
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        allowedCallPackages = CallAndAppWhitelistPolicy.resolveAllowedCallPackages(this)
         val app = applicationContext as? FocusShieldApp ?: return
 
         serviceScope.launch {
@@ -68,8 +91,8 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
         }
 
         serviceScope.launch {
-            app.container.database.appRuleDao().observeAllRules().collect { rules ->
-                cachedRules = rules.associateBy { it.packageName }
+            app.container.database.monitoredAppDao().observeAllApps().collect { apps ->
+                monitoredPackages = apps.filter { it.isMonitored }.map { it.packageName }.toSet()
             }
         }
 
@@ -85,263 +108,158 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
         val safeEvent = event ?: return
         val pkg = safeEvent.packageName?.toString() ?: return
 
-        if (isTransientOverlayOrIme(pkg)) {
-            return
-        }
+        if (isTransientSystemOrIme(pkg)) return
 
-        val app = applicationContext as? FocusShieldApp ?: return
         val prefs = cachedPrefs
-        val rule = cachedRules[pkg]
         val nowWall = System.currentTimeMillis()
         val nowElapsed = SystemClock.elapsedRealtime()
 
         // Never block FocusShield itself
         if (pkg == applicationContext.packageName) {
-            resetScrollTracking()
-            lastForegroundPackage = pkg
+            resetShortFeedTracking()
             return
         }
 
-        // Always allow all incoming/outgoing Phone Calls & Dialer screens
-        if (ScrollingAppClassifier.isPhoneOrCallPackage(pkg)) {
-            if (prefs.isLockActive(nowWall) &&
-                safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-            ) {
-                FocusLockForegroundService.collapseToPill(this)
-            }
-            resetScrollTracking()
-            lastForegroundPackage = pkg
-            return
-        }
-
-        // 1. Active Focus Lock Enforcement (Layer 1)
+        // 1. Active 12-Min Lock Enforcement
         if (prefs.isLockActive(nowWall)) {
-            val isAllowedCustomApp = rule?.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL &&
-                !ScrollingAppClassifier.isDisallowedScrollingApp(pkg, rule.appName)
-
-            // Allow only the 1 customizable non-scrolling app and collapse full overlay into draggable pill
-            if (isAllowedCustomApp) {
-                if (safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                    FocusLockForegroundService.collapseToPill(this)
-                }
-                lastForegroundPackage = pkg
+            // Phone Calls Always Allowed
+            if (pkg in allowedCallPackages) {
+                FocusLockForegroundService.hideOverlayForCall(this)
                 return
             }
 
-            // Anti-Bypass Settings / Time / Admin Guard
-            if (isProtectedSettingsOrAdminScreen(pkg, safeEvent)) {
+            // Strictly ONE Customizable Allowed Utility App -> collapse overlay to corner pill
+            if (prefs.allowedSingleAppPackage.isNotBlank() && pkg == prefs.allowedSingleAppPackage) {
+                FocusLockForegroundService.collapseToPill(this)
+                return
+            }
+
+            // Home Launcher allowed so user can reach FocusShield or their 1 allowed app
+            if (isHomeLauncher(pkg)) {
+                return
+            }
+
+            // Anti-Bypass: Block App Info / Accessibility / Date & Time tampering
+            if (isProtectedSettingsScreen(pkg, safeEvent)) {
                 performGlobalAction(GLOBAL_ACTION_BACK)
-                enforceLockIntervention(nowElapsed, pkg, DistractionLogEntity.TRIGGER_LOCKED_APP_LAUNCH, app)
+                enforceFullLockOverlay(nowElapsed)
                 return
             }
 
-            if (isHomeLauncher(pkg) || isAllowedSystemDialog(pkg)) {
-                lastForegroundPackage = pkg
-                return
-            }
-
-            // Block every other app during an active lock (except Phone calls, FocusShield, and the 1 custom app)
-            enforceLockIntervention(nowElapsed, pkg, DistractionLogEntity.TRIGGER_LOCKED_APP_LAUNCH, app)
+            // Any other non-call, non-allowed app immediately restores full-screen lock overlay
+            enforceFullLockOverlay(nowElapsed)
             return
         }
 
-        // 2. Unlocked State — Check App Rules
-        if (rule == null || rule.ruleType == AppRuleEntity.RULE_ALLOW ||
-            rule.ruleType == AppRuleEntity.RULE_WHITELIST_STUDY_TOOL
-        ) {
+        // 2. Unlocked State — Conditional Reels/Shorts Doomscroll Guard
+        if (pkg !in monitoredPackages) {
             if (safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                resetScrollTracking()
-                lastForegroundPackage = pkg
+                resetShortFeedTracking()
             }
             return
         }
 
-        // 2A. 5-Second Pre-Launch Intent & Breathing Gate (INTENT_GATE_5S)
-        if (rule.ruleType == AppRuleEntity.RULE_INTENT_GATE_5S &&
-            safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            lastForegroundPackage != pkg
-        ) {
-            lastForegroundPackage = pkg
-            if (!prefs.hasValidTempPass(pkg, nowWall) &&
-                nowElapsed - lastIntentGateElapsedMs > INTENT_GATE_DEBOUNCE_MS
-            ) {
-                lastIntentGateElapsedMs = nowElapsed
-                FocusLockForegroundService.showIntentGate(
-                    context = this,
-                    packageName = pkg,
-                    appName = rule.appName
-                )
-                return
+        val root = rootInActiveWindow
+        val inShortFeed = ShortsDetector.isShortFormFeedActive(pkg, root)
+
+        if (!inShortFeed) {
+            // Immediately allow normal long-form videos, YouTube search, or Instagram DMs uninterrupted
+            if (safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                resetShortFeedTracking()
             }
-        }
-
-        if (safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            lastForegroundPackage = pkg
-        }
-
-        // 2B. Surgical Short-Form Video Blocker (SHORTS_REELS_ONLY)
-        if (rule.ruleType == AppRuleEntity.RULE_SHORTS_REELS_ONLY &&
-            (safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
-        ) {
-            if (nowElapsed - lastShortsBackElapsedMs > SHORTS_DEBOUNCE_MS &&
-                ShortsDetector.isShortFormVideoActive(pkg, rootInActiveWindow)
-            ) {
-                lastShortsBackElapsedMs = nowElapsed
-                performGlobalAction(GLOBAL_ACTION_BACK)
-                showToast("Shorts blocked — FocusShield active")
-
-                serviceScope.launch {
-                    app.container.lockEngine.recordBlockedAttempt(
-                        packageName = pkg,
-                        triggerType = DistractionLogEntity.TRIGGER_SHORTS_NODE_DETECTED
-                    )
-                    val recentCount = app.container.lockEngine.countRecentShortsBlocks(pkg, windowMinutes = 5)
-                    if (recentCount >= 3) {
-                        resetScrollTracking()
-                        performGlobalAction(GLOBAL_ACTION_HOME)
-                        FocusLockForegroundService.startSession(
-                            context = this@ScrollGuardAccessibilityService,
-                            mode = FocusSessionEntity.MODE_ANTI_SCROLL_LOCK,
-                            durationMinutes = 12,
-                            triggerSource = "SHORTS_ESCALATION",
-                            targetAppPackage = pkg,
-                            showOverlayImmediately = true
-                        )
-                    }
-                }
-                return
-            }
-        }
-
-        // 2C. Doomscroll Velocity & Continuous Scroll Detector (FULL_BLOCK / SHORTS_REELS_ONLY / INTENT_GATE_5S)
-        val isScrollSignal = safeEvent.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
-            (safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-                nowElapsed - lastContentEventElapsedMs >= CONTENT_SCROLL_SAMPLE_MS &&
-                isScrollableSource(safeEvent))
-
-        if (isScrollSignal) {
-            if (safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-                lastContentEventElapsedMs = nowElapsed
-            }
-            handleTargetAppScroll(pkg, rule, prefs, nowElapsed)
-        }
-    }
-
-    private fun isScrollableSource(event: AccessibilityEvent): Boolean {
-        if (event.scrollY >= 0 || event.fromIndex >= 0 || event.toIndex >= 0) return true
-        val cls = event.className?.toString().orEmpty()
-        return cls.contains("RecyclerView", ignoreCase = true) ||
-            cls.contains("ViewPager", ignoreCase = true) ||
-            cls.contains("ScrollView", ignoreCase = true) ||
-            cls.contains("WebView", ignoreCase = true) ||
-            cls.contains("ListView", ignoreCase = true)
-    }
-
-    private fun handleTargetAppScroll(
-        pkg: String,
-        rule: AppRuleEntity,
-        prefs: FocusShieldPreferences,
-        nowElapsed: Long
-    ) {
-        // Retain continuous dwell across 15s pauses (reading a post or watching a short clip)
-        val decayExceeded = (nowElapsed - lastScrollActivityElapsedMs) > SCROLL_DWELL_DECAY_MS
-        if (activeScrollPackage != pkg || scrollSessionStartElapsedMs == 0L || decayExceeded) {
-            activeScrollPackage = pkg
-            scrollSessionStartElapsedMs = nowElapsed
-            scrollBurstTimestampsMs.clear()
-        }
-
-        // Record distinct scroll bursts (>= 900ms apart) for 60s velocity check (> 18 rapid scrolls/min)
-        val lastBurst = scrollBurstTimestampsMs.lastOrNull() ?: 0L
-        if (nowElapsed - lastBurst >= SCROLL_BURST_GRANULARITY_MS) {
-            scrollBurstTimestampsMs.addLast(nowElapsed)
-        }
-        while (scrollBurstTimestampsMs.isNotEmpty() &&
-            nowElapsed - scrollBurstTimestampsMs.first() > VELOCITY_WINDOW_MS
-        ) {
-            scrollBurstTimestampsMs.removeFirst()
-        }
-
-        lastScrollActivityElapsedMs = nowElapsed
-
-        val dwellDurationMs = nowElapsed - scrollSessionStartElapsedMs
-        val effectiveThresholdSec = rule.scrollThresholdSeconds.takeIf { it in 30..120 }
-            ?: prefs.globalScrollThresholdSeconds
-        val dwellExceeded = dwellDurationMs >= effectiveThresholdSec * 1000L
-        val velocityExceeded = scrollBurstTimestampsMs.size >= RAPID_SCROLLS_PER_MIN_THRESHOLD &&
-            dwellDurationMs >= 20_000L
-
-        if (dwellExceeded || velocityExceeded) {
-            resetScrollTracking()
-            lastInterventionElapsedMs = nowElapsed
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            FocusLockForegroundService.startSession(
-                context = this,
-                mode = FocusSessionEntity.MODE_ANTI_SCROLL_LOCK,
-                durationMinutes = 12,
-                triggerSource = "AUTO_DOOMSCROLL",
-                targetAppPackage = pkg,
-                showOverlayImmediately = true
-            )
-        }
-    }
-
-    private fun enforceLockIntervention(
-        nowElapsed: Long,
-        pkg: String,
-        triggerType: String,
-        app: FocusShieldApp
-    ) {
-        if (nowElapsed - lastInterventionElapsedMs < INTERVENTION_DEBOUNCE_MS) {
             return
         }
+
+        // Actively inside Reels / Shorts vertical feed
+        if (activeShortFeedPkg != pkg || shortFeedStartElapsedMs == 0L ||
+            (nowElapsed - lastShortFeedSeenElapsedMs) > SHORT_FEED_EXIT_GRACE_MS
+        ) {
+            activeShortFeedPkg = pkg
+            shortFeedStartElapsedMs = nowElapsed
+            swipeTimestampsMs.clear()
+            handler.removeCallbacks(dwellCheckRunnable)
+            handler.postDelayed(dwellCheckRunnable, DWELL_POLL_INTERVAL_MS)
+        }
+        lastShortFeedSeenElapsedMs = nowElapsed
+
+        // Track swipes within 2-minute window (> 8 consecutive Shorts/Reels)
+        val isSwipeEvent = safeEvent.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
+            (safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && isSwipeContainer(safeEvent))
+
+        if (isSwipeEvent && (nowElapsed - lastSwipeRecordedElapsedMs) >= SWIPE_DEBOUNCE_MS) {
+            lastSwipeRecordedElapsedMs = nowElapsed
+            swipeTimestampsMs.addLast(nowElapsed)
+            while (swipeTimestampsMs.isNotEmpty() &&
+                (nowElapsed - swipeTimestampsMs.first()) > SWIPE_WINDOW_MS
+            ) {
+                swipeTimestampsMs.removeFirst()
+            }
+        }
+
+        val continuousDurationMs = nowElapsed - shortFeedStartElapsedMs
+        if (continuousDurationMs > DOOMSCROLL_TIME_LIMIT_MS ||
+            swipeTimestampsMs.size > DOOMSCROLL_SWIPE_LIMIT
+        ) {
+            triggerDoomscrollLock(pkg, nowElapsed)
+        }
+    }
+
+    private fun triggerDoomscrollLock(pkg: String, nowElapsed: Long) {
+        resetShortFeedTracking()
+        lastInterventionElapsedMs = nowElapsed
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        FocusLockForegroundService.startLock(
+            context = this,
+            triggerSource = "AUTO_DOOMSCROLL",
+            showOverlayImmediately = true
+        )
+    }
+
+    private fun enforceFullLockOverlay(nowElapsed: Long) {
+        if (nowElapsed - lastInterventionElapsedMs < INTERVENTION_DEBOUNCE_MS) return
         lastInterventionElapsedMs = nowElapsed
         performGlobalAction(GLOBAL_ACTION_HOME)
         FocusLockForegroundService.showFullOverlay(this)
+        val app = applicationContext as? FocusShieldApp ?: return
         serviceScope.launch {
-            app.container.lockEngine.recordBlockedAttempt(pkg, triggerType)
+            app.container.lockEngine.recordBlockedAttempt()
         }
     }
 
-    private fun isProtectedSettingsOrAdminScreen(pkg: String, event: AccessibilityEvent): Boolean {
-        if (pkg == SAMSUNG_ACCESSIBILITY_PACKAGE) return true
+    private fun isSwipeContainer(event: AccessibilityEvent): Boolean {
+        val cls = event.className?.toString().orEmpty()
+        return cls.contains("ViewPager", ignoreCase = true) ||
+            cls.contains("RecyclerView", ignoreCase = true)
+    }
+
+    private fun isProtectedSettingsScreen(pkg: String, event: AccessibilityEvent): Boolean {
+        if (pkg == "com.samsung.accessibility") return true
         if (pkg !in PROTECTED_SETTINGS_PACKAGES) return false
 
         val cls = event.className?.toString().orEmpty()
         if (cls.contains("Accessibility", ignoreCase = true) ||
             cls.contains("InstalledAppDetails", ignoreCase = true) ||
-            cls.contains("DeviceAdmin", ignoreCase = true) ||
             cls.contains("DateTimeSettings", ignoreCase = true)
         ) {
             val root = rootInActiveWindow ?: return true
-            return containsAnyKeyword(root, PROTECTED_KEYWORDS)
+            return containsKeyword(root, PROTECTED_KEYWORDS)
         }
 
         val root = rootInActiveWindow ?: return false
-        return containsAnyKeyword(root, STRICT_TAMPER_KEYWORDS)
+        return containsKeyword(root, STRICT_KEYWORDS)
     }
 
-    private fun containsAnyKeyword(root: AccessibilityNodeInfo, keywords: List<String>): Boolean {
+    private fun containsKeyword(root: AccessibilityNodeInfo, keywords: List<String>): Boolean {
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
         queue.add(root to 0)
-        var inspected = 0
-
-        while (queue.isNotEmpty() && inspected < MAX_INSPECTED_NODES) {
+        var count = 0
+        while (queue.isNotEmpty() && count < 80) {
             val (node, depth) = queue.removeFirst()
-            inspected++
-
-            val text = node.text?.toString().orEmpty()
-            val desc = node.contentDescription?.toString().orEmpty()
-            for (keyword in keywords) {
-                if (text.contains(keyword, ignoreCase = true) ||
-                    desc.contains(keyword, ignoreCase = true)
-                ) {
-                    return true
-                }
-            }
-
-            if (depth < MAX_TREE_DEPTH) {
+            count++
+            val t = node.text?.toString().orEmpty()
+            val d = node.contentDescription?.toString().orEmpty()
+            if (keywords.any { t.contains(it, true) || d.contains(it, true) }) return true
+            if (depth < 10) {
                 for (i in 0 until node.childCount) {
                     node.getChild(i)?.let { queue.add(it to (depth + 1)) }
                 }
@@ -350,13 +268,7 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
         return false
     }
 
-    private fun showToast(message: String) {
-        mainHandler.post {
-            Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun isTransientOverlayOrIme(pkg: String): Boolean =
+    private fun isTransientSystemOrIme(pkg: String): Boolean =
         pkg == "com.android.systemui" ||
             pkg.contains("inputmethod", ignoreCase = true) ||
             pkg.contains("honeyboard", ignoreCase = true) ||
@@ -367,55 +279,45 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
         pkg.contains("launcher", ignoreCase = true) ||
             pkg == "com.sec.android.app.launcher"
 
-    private fun isAllowedSystemDialog(pkg: String): Boolean =
-        pkg == "com.android.settings" ||
-            pkg == "com.android.permissioncontroller" ||
-            pkg == "com.google.android.permissioncontroller" ||
-            pkg.contains("biometrics", ignoreCase = true) ||
-            pkg == "com.samsung.android.app.aodservice"
-
-    private fun resetScrollTracking() {
-        activeScrollPackage = null
-        scrollSessionStartElapsedMs = 0L
-        lastScrollActivityElapsedMs = 0L
-        scrollBurstTimestampsMs.clear()
+    private fun resetShortFeedTracking() {
+        handler.removeCallbacks(dwellCheckRunnable)
+        activeShortFeedPkg = null
+        shortFeedStartElapsedMs = 0L
+        lastShortFeedSeenElapsedMs = 0L
+        swipeTimestampsMs.clear()
     }
 
     override fun onInterrupt() {
-        resetScrollTracking()
+        resetShortFeedTracking()
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(dwellCheckRunnable)
         serviceScope.cancel()
         super.onDestroy()
     }
 
     companion object {
-        private const val SCROLL_DWELL_DECAY_MS = 15_000L
-        private const val VELOCITY_WINDOW_MS = 60_000L
-        private const val SCROLL_BURST_GRANULARITY_MS = 900L
-        private const val CONTENT_SCROLL_SAMPLE_MS = 450L
-        private const val RAPID_SCROLLS_PER_MIN_THRESHOLD = 18
+        // Trigger Condition: > 90s continuous Reels/Shorts OR > 8 swipes in 2 minutes
+        private const val DOOMSCROLL_TIME_LIMIT_MS = 90_000L
+        private const val SWIPE_WINDOW_MS = 120_000L
+        private const val DOOMSCROLL_SWIPE_LIMIT = 8
+        private const val SWIPE_DEBOUNCE_MS = 1_400L
+        private const val SHORT_FEED_EXIT_GRACE_MS = 10_000L
+        private const val DWELL_POLL_INTERVAL_MS = 2_000L
+        private const val INTERVENTION_DEBOUNCE_MS = 850L
 
-        private const val INTERVENTION_DEBOUNCE_MS = 900L
-        private const val SHORTS_DEBOUNCE_MS = 1_200L
-        private const val INTENT_GATE_DEBOUNCE_MS = 2_000L
-        private const val MAX_INSPECTED_NODES = 90
-        private const val MAX_TREE_DEPTH = 10
-
-        private const val SAMSUNG_ACCESSIBILITY_PACKAGE = "com.samsung.accessibility"
         private val PROTECTED_SETTINGS_PACKAGES = setOf(
             "com.android.settings",
             "com.google.android.packageinstaller",
             "com.samsung.android.packageinstaller"
         )
 
-        private val STRICT_TAMPER_KEYWORDS = listOf(
+        private val STRICT_KEYWORDS = listOf(
             "FocusShield",
-            "FocusShield Scroll Guard",
+            "FocusShield Calm Guard",
             "Date and time",
-            "Automatic date and time",
-            "Device admin"
+            "Set time"
         )
 
         private val PROTECTED_KEYWORDS = listOf(
@@ -423,26 +325,18 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
             "Accessibility",
             "Force stop",
             "Uninstall",
-            "Device admin",
-            "Date and time",
-            "Set time",
             "Installed apps",
-            "Installed services"
+            "Installed services",
+            "Date and time"
         )
 
         fun isServiceEnabled(context: Context): Boolean {
-            val expectedComponent = ComponentName(
-                context,
-                ScrollGuardAccessibilityService::class.java
-            )
-            val enabledServices = Settings.Secure.getString(
+            val expected = ComponentName(context, ScrollGuardAccessibilityService::class.java)
+            val enabled = Settings.Secure.getString(
                 context.contentResolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
             ) ?: return false
-
-            return enabledServices.split(':').any { entry ->
-                ComponentName.unflattenFromString(entry) == expectedComponent
-            }
+            return enabled.split(':').any { ComponentName.unflattenFromString(it) == expected }
         }
     }
 }

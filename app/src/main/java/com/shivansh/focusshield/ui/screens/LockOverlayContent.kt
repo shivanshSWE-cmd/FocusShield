@@ -1,13 +1,5 @@
 package com.shivansh.focusshield.ui.screens
 
-import android.content.Context
-import android.content.Intent
-import android.widget.Toast
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,9 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,16 +22,12 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,73 +35,56 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.shivansh.focusshield.data.local.AppRuleEntity
-import com.shivansh.focusshield.data.local.FlashcardEntity
-import com.shivansh.focusshield.data.local.PreferencesManager
+import com.shivansh.focusshield.data.local.ImportantQuestionEntity
 import com.shivansh.focusshield.service.FocusLockForegroundService
-import com.shivansh.focusshield.ui.components.CyberCircuitCanvas
-import com.shivansh.focusshield.ui.theme.AmberAlert
-import com.shivansh.focusshield.ui.theme.AmberDim
-import com.shivansh.focusshield.ui.theme.CrimsonDim
-import com.shivansh.focusshield.ui.theme.CrimsonWarning
-import com.shivansh.focusshield.ui.theme.DarkSlate
-import com.shivansh.focusshield.ui.theme.ElectricCyan
+import com.shivansh.focusshield.ui.components.SproutMascot
+import com.shivansh.focusshield.ui.components.SproutMood
+import com.shivansh.focusshield.ui.theme.DeepCharcoal
 import com.shivansh.focusshield.ui.theme.FocusShieldIcons
-import com.shivansh.focusshield.ui.theme.NeonGreen
-import com.shivansh.focusshield.ui.theme.NeonGreenDim
-import com.shivansh.focusshield.ui.theme.PitchBlack
-import com.shivansh.focusshield.ui.theme.SlateBorder
+import com.shivansh.focusshield.ui.theme.MutedSkyBlue
+import com.shivansh.focusshield.ui.theme.SoftSageGreen
+import com.shivansh.focusshield.ui.theme.SubtleBorder
 import com.shivansh.focusshield.ui.theme.TextMuted
 import com.shivansh.focusshield.ui.theme.TextPrimary
 import com.shivansh.focusshield.ui.theme.TextSecondary
-import kotlinx.coroutines.delay
+import com.shivansh.focusshield.ui.theme.WarmCoral
+import com.shivansh.focusshield.ui.theme.WarmCoralDim
+import com.shivansh.focusshield.ui.theme.WarmSlate
 
-/**
- * Full-screen Pitch-Black Lock Overlay featuring:
- * - Tabular Monospace MM:SS countdown
- * - Growing Cyber-Circuit visual
- * - Collapsible Study Utility Dock (Zero-Unlock whitelisted apps)
- * - 3-Question Flashcard Unlock Gate (or 60-char fallback if empty)
- */
 @Composable
 fun LockOverlayContent(
     remainingMillis: Long,
     plannedDurationSec: Int,
     activeTaskTitle: String,
     triggerSource: String,
-    penaltyMultiplier: Int,
-    whitelistedTools: List<AppRuleEntity>,
-    gateFlashcards: List<FlashcardEntity>,
-    onReturnToStudy: () -> Unit,
-    onLaunchStudyTool: (String) -> Unit,
-    onEmergencyAbort: () -> Unit
+    allowedAppName: String,
+    requireQuestionsUnlock: Boolean,
+    challengeQuestions: List<ImportantQuestionEntity>,
+    onReturnToFocusShield: () -> Unit,
+    onOpenAllowedApp: () -> Unit,
+    onEmergencyUnlock: () -> Unit
 ) {
-    val context = LocalContext.current
-    var showGate by remember { mutableStateOf(false) }
+    var showEarlyExit by remember { mutableStateOf(false) }
     var solvedCount by remember { mutableIntStateOf(0) }
-    var wrongFeedback by remember { mutableStateOf(false) }
-    var fallbackText by remember { mutableStateOf("") }
+    var wrongAttempt by remember { mutableStateOf(false) }
 
     val progress = if (plannedDurationSec > 0) {
         1f - (remainingMillis.toFloat() / (plannedDurationSec * 1000f)).coerceIn(0f, 1f)
-    } else {
-        0.2f
-    }
+    } else 0f
+
+    val sproutMood = if (triggerSource == "AUTO_DOOMSCROLL") SproutMood.WARNING else SproutMood.FOCUSING
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(PitchBlack)
+            .background(DeepCharcoal)
             .systemBarsPadding()
-            .padding(horizontal = 22.dp, vertical = 20.dp)
+            .padding(horizontal = 24.dp, vertical = 20.dp)
     ) {
         Column(
             modifier = Modifier
@@ -126,205 +95,152 @@ fun LockOverlayContent(
         ) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = CrimsonDim,
-                border = BorderStroke(1.dp, CrimsonWarning)
+                color = WarmCoralDim,
+                border = BorderStroke(1.dp, WarmCoral)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = CrimsonWarning,
-                        modifier = Modifier.size(16.dp)
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = WarmCoral, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = if (triggerSource == "AUTO_DOOMSCROLL") "REELS/SHORTS BREATHER" else "12-MIN FOCUS LOCK",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = WarmCoral
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            SproutMascot(
+                mood = sproutMood,
+                growthProgress = progress,
+                mascotSize = 112.dp
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = FocusLockForegroundService.formatMillis(remainingMillis),
+                style = MaterialTheme.typography.displayLarge.copy(fontSize = 58.sp),
+                color = WarmCoral
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = WarmSlate,
+                border = BorderStroke(1.dp, SubtleBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "CURRENT FOCUS",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MutedSkyBlue
                     )
                     Text(
-                        text = "$triggerSource • ${penaltyMultiplier}x PENALTY",
+                        text = activeTaskTitle.ifBlank { "Calm Study Focus" },
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Phone calls are always allowed.",
                         style = MaterialTheme.typography.labelMedium,
-                        color = CrimsonWarning
+                        color = TextSecondary
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            Text(
-                text = FocusLockForegroundService.formatMillis(remainingMillis),
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontSize = 62.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = CrimsonWarning
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            CyberCircuitCanvas(
-                growthProgress = progress,
-                hasRecentBrokenBranch = false,
-                completedNodesCount = 0
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = DarkSlate,
-                border = BorderStroke(1.dp, SlateBorder)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = FocusShieldIcons.Book,
-                            contentDescription = null,
-                            tint = ElectricCyan,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "ACTIVE STUDY OBJECTIVE",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ElectricCyan
-                        )
-                    }
-                    Text(
-                        text = activeTaskTitle.ifBlank { "Deep Study Session" },
-                        style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
             Button(
-                onClick = onReturnToStudy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
+                onClick = onReturnToFocusShield,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = NeonGreen,
-                    contentColor = Color.Black
+                    containerColor = SoftSageGreen,
+                    contentColor = Color(0xFF0E1710)
                 )
             ) {
-                Text(
-                    text = "Return to FocusShield Workspace",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Text("Return to FocusShield", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            if (allowedAppName.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
                 OutlinedButton(
-                    onClick = {
-                        val dialIntent = Intent(Intent.ACTION_DIAL).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        runCatching { context.startActivity(dialIntent) }
-                        onLaunchStudyTool("phone_dialer")
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, NeonGreen)
+                    onClick = onOpenAllowedApp,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MutedSkyBlue)
                 ) {
-                    Text(text = "Phone Calls", color = NeonGreen)
-                }
-
-                val singleCustomTool = whitelistedTools.firstOrNull()
-                if (singleCustomTool != null) {
-                    OutlinedButton(
-                        onClick = {
-                            launchWhitelistedPackage(context, singleCustomTool.packageName)
-                            onLaunchStudyTool(singleCustomTool.packageName)
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, ElectricCyan)
-                    ) {
-                        Text(text = singleCustomTool.appName, color = ElectricCyan, maxLines = 1)
-                    }
+                    Text("Open $allowedAppName", color = MutedSkyBlue, fontWeight = FontWeight.Medium)
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            TextButton(onClick = { showGate = !showGate }) {
+            TextButton(onClick = { showEarlyExit = !showEarlyExit }) {
                 Text(
-                    text = if (showGate) "Cancel Early Exit" else "Emergency Early Exit (3-Card Gate + 2x Penalty)",
+                    text = if (showEarlyExit) "Keep Focusing" else "Need to Unlock Early?",
                     color = TextMuted
                 )
             }
 
-            if (showGate) {
+            if (showEarlyExit) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = DarkSlate,
-                    border = BorderStroke(1.dp, AmberAlert)
+                    shape = RoundedCornerShape(16.dp),
+                    color = WarmSlate,
+                    border = BorderStroke(1.dp, SubtleBorder)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        if (gateFlashcards.size >= 3 && solvedCount < 3) {
-                            val currentCard = gateFlashcards[solvedCount % gateFlashcards.size]
-                            val options = remember(currentCard.id, solvedCount) {
-                                listOf(
-                                    currentCard.answer,
-                                    currentCard.distractor1,
-                                    currentCard.distractor2,
-                                    currentCard.distractor3
-                                ).shuffled()
+                        if (requireQuestionsUnlock && challengeQuestions.size >= 3 && solvedCount < 3) {
+                            val current = challengeQuestions[solvedCount % challengeQuestions.size]
+                            val otherAnswers = challengeQuestions
+                                .filter { it.id != current.id }
+                                .map { it.answer }
+                                .distinct()
+                                .take(2)
+                            val options = remember(current.id, solvedCount) {
+                                (listOf(current.answer) + otherAnswers).distinct().shuffled()
                             }
 
                             Text(
-                                text = "ACTIVE RECALL GATE (${solvedCount + 1} / 3)",
+                                text = "ANSWER 3 IMPORTANT QUESTIONS (${solvedCount + 1}/3)",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = AmberAlert
+                                color = MutedSkyBlue
                             )
                             Text(
-                                text = currentCard.question,
+                                text = current.question,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TextPrimary
                             )
-                            if (wrongFeedback) {
-                                Text(
-                                    text = "Incorrect — streak reset to 0/3.",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = CrimsonWarning
-                                )
+                            if (wrongAttempt) {
+                                Text("Not quite — streak reset to 0/3.", style = MaterialTheme.typography.labelMedium, color = WarmCoral)
                             }
-
                             options.forEach { option ->
                                 OutlinedButton(
                                     onClick = {
-                                        if (option == currentCard.answer) {
-                                            wrongFeedback = false
+                                        if (option == current.answer) {
+                                            wrongAttempt = false
                                             solvedCount += 1
                                         } else {
-                                            wrongFeedback = true
+                                            wrongAttempt = true
                                             solvedCount = 0
                                         }
                                     },
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, SlateBorder)
+                                    shape = RoundedCornerShape(10.dp)
                                 ) {
                                     Text(
                                         text = option,
@@ -334,57 +250,22 @@ fun LockOverlayContent(
                                     )
                                 }
                             }
-                        } else if (gateFlashcards.size >= 3 && solvedCount >= 3) {
-                            Text(
-                                text = "3/3 Recall Verified. Aborting escalates today's auto-lock to ${
-                                    (penaltyMultiplier * 2).coerceAtMost(4)
-                                }x penalty.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = CrimsonWarning
-                            )
-                            Button(
-                                onClick = onEmergencyAbort,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = CrimsonWarning,
-                                    contentColor = Color.White
-                                )
-                            ) {
-                                Text("Confirm Early Abort")
-                            }
                         } else {
-                            // Fallback if user deleted all flashcards
-                            val phrase = PreferencesManager.EMERGENCY_FRICTION_PHRASE
                             Text(
-                                text = "Type exact 60-char phrase: $phrase",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AmberAlert
-                            )
-                            OutlinedTextField(
-                                value = fallbackText,
-                                onValueChange = { next ->
-                                    if (next.length - fallbackText.length <= 2) fallbackText = next
+                                text = if (requireQuestionsUnlock && challengeQuestions.size >= 3) {
+                                    "3/3 Important Questions answered. Ending early will make Sprout sleepy."
+                                } else {
+                                    "Ending this lock early will drop a leaf and make Sprout sleepy."
                                 },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = CrimsonWarning,
-                                    unfocusedBorderColor = SlateBorder,
-                                    focusedTextColor = TextPrimary,
-                                    unfocusedTextColor = TextPrimary
-                                )
-                            )
-                            LinearProgressIndicator(
-                                progress = { (fallbackText.length.toFloat() / phrase.length).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = CrimsonWarning
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
                             )
                             Button(
-                                onClick = onEmergencyAbort,
-                                enabled = fallbackText == phrase,
+                                onClick = onEmergencyUnlock,
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = CrimsonWarning)
+                                colors = ButtonDefaults.buttonColors(containerColor = WarmCoral, contentColor = Color(0xFF220A0A))
                             ) {
-                                Text("Confirm Early Abort")
+                                Text("End Lock Early", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -394,179 +275,33 @@ fun LockOverlayContent(
     }
 }
 
-/**
- * Module A3: 5-Second Pre-Launch Intent & Breathing Gate ("One Sec" Pattern).
- */
 @Composable
-fun IntentGateOverlayContent(
-    appName: String,
-    onGrantFiveMinPass: (purpose: String) -> Unit,
-    onCancelAndGoHome: () -> Unit
-) {
-    var secondsLeft by remember { mutableIntStateOf(5) }
-    var purposeInput by remember { mutableStateOf("") }
-
-    LaunchedEffect(Unit) {
-        while (secondsLeft > 0) {
-            delay(1000L)
-            secondsLeft -= 1
-        }
-    }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "breath")
-    val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "breath_scale"
-    )
-
-    val isPurposeValid = purposeInput.trim().length >= 12
-    val canProceed = secondsLeft == 0 && isPurposeValid
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(PitchBlack)
-            .systemBarsPadding()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Surface(
-            modifier = Modifier
-                .size(136.dp)
-                .scale(pulse),
-            shape = CircleShape,
-            color = AmberDim,
-            border = BorderStroke(2.dp, AmberAlert)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (secondsLeft > 0) "${secondsLeft}s" else "READY",
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 32.sp),
-                    color = AmberAlert
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = "Pause before opening $appName",
-            style = MaterialTheme.typography.headlineMedium,
-            color = TextPrimary,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "State your study purpose (min 12 chars) or wait 5 seconds. Grants a 5-min pass, then auto-locks.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        OutlinedTextField(
-            value = purposeInput,
-            onValueChange = { purposeInput = it },
-            label = { Text("Study purpose (e.g., Check DBMS lecture)") },
-            modifier = Modifier.fillMaxWidth(),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = ElectricCyan,
-                unfocusedBorderColor = SlateBorder,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary
-            )
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "${purposeInput.trim().length} / 12 characters",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isPurposeValid) NeonGreen else TextSecondary
-        )
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        Button(
-            onClick = { onGrantFiveMinPass(purposeInput.trim()) },
-            enabled = canProceed,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = ElectricCyan,
-                contentColor = Color.Black
-            )
-        ) {
-            Text(
-                text = if (secondsLeft > 0) "Breathe (${secondsLeft}s)..." else "Enter for 5-Min Study Pass",
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        OutlinedButton(
-            onClick = onCancelAndGoHome,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, NeonGreen)
-        ) {
-            Text("Back to Studying", color = NeonGreen, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-/**
- * Module B3: Draggable Floating Countdown Pill shown while using a whitelisted study utility mid-lock.
- */
-@Composable
-fun FloatingCountdownPillContent(
+fun CornerCountdownPillContent(
     remainingMillis: Long,
-    onExpandOverlay: () -> Unit
+    onTap: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = DarkSlate,
-        border = BorderStroke(1.5.dp, NeonGreen),
-        modifier = Modifier.clickable { onExpandOverlay() }
+        color = WarmSlate,
+        border = BorderStroke(1.dp, SoftSageGreen),
+        modifier = Modifier.clickable { onTap() }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(
-                imageVector = FocusShieldIcons.Shield,
+                imageVector = FocusShieldIcons.SproutLeaf,
                 contentDescription = null,
-                tint = NeonGreen,
-                modifier = Modifier.size(16.dp)
+                tint = SoftSageGreen,
+                modifier = Modifier.size(14.dp)
             )
             Text(
                 text = FocusLockForegroundService.formatMillis(remainingMillis),
                 style = MaterialTheme.typography.labelMedium,
-                color = NeonGreen,
-                fontWeight = FontWeight.Bold
+                color = SoftSageGreen
             )
         }
-    }
-}
-
-private fun launchWhitelistedPackage(context: Context, packageName: String) {
-    val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
-    if (launchIntent != null) {
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(launchIntent)
-    } else {
-        Toast.makeText(context, "Unable to launch $packageName", Toast.LENGTH_SHORT).show()
     }
 }

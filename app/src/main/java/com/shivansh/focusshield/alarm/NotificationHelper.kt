@@ -12,155 +12,143 @@ import com.shivansh.focusshield.R
 import com.shivansh.focusshield.data.local.StudyTaskEntity
 import com.shivansh.focusshield.receiver.StudyAlarmReceiver
 import com.shivansh.focusshield.ui.screens.LockOverlayActivity
-import com.shivansh.focusshield.ui.screens.MorningAlarmActivity
 
 object NotificationHelper {
 
-    const val CHANNEL_STUDY_REMINDERS = "study_reminders_channel"
-    const val CHANNEL_FOCUS_LOCK = "focus_lock_channel"
-    const val CHANNEL_MORNING_ALARM = "morning_proof_alarm_channel"
+    const val CHANNEL_REMINDERS = "focus_shield_reminders"
+    const val CHANNEL_FOCUS_LOCK = "focus_shield_lock"
+    const val CHANNEL_NIGHT_SUMMARY = "focus_shield_night_summary"
+
     const val LOCK_NOTIFICATION_ID = 4096
-    const val MORNING_ALARM_NOTIFICATION_ID = 4097
+    const val NIGHT_SUMMARY_NOTIFICATION_ID = 4098
+    const val EXTRA_OPEN_TAB = "extra_open_tab"
 
     private const val PENDING_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
 
-        val reminderChannel = NotificationChannel(
-            CHANNEL_STUDY_REMINDERS,
-            "Study & Spaced-Repetition Reminders",
+        val reminders = NotificationChannel(
+            CHANNEL_REMINDERS,
+            "Study & Quick Reminders",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Exact daily study alerts and Ebbinghaus revision reminders."
+            description = "Study, Coding, and quick 5-15 minute reminders with Done & 12m Lock actions."
             enableVibration(true)
-            setShowBadge(true)
         }
 
         val lockChannel = NotificationChannel(
             CHANNEL_FOCUS_LOCK,
-            "Focus Lock Countdown",
+            "12-Min Focus Lock",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Persistent live countdown for One UI Memory Guardian protection."
+            description = "Keeps FocusShield steady during an active 12-minute focus lock."
             setShowBadge(false)
         }
 
-        val morningChannel = NotificationChannel(
-            CHANNEL_MORNING_ALARM,
-            "Morning Study Proof Alarm",
-            NotificationManager.IMPORTANCE_HIGH
+        val nightChannel = NotificationChannel(
+            CHANNEL_NIGHT_SUMMARY,
+            "Night Summary Briefing",
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Full-screen morning study wake-up proof alarm."
-            enableVibration(true)
+            description = "Calm 9:30 PM How Was My Day summary report."
         }
 
-        manager.createNotificationChannel(reminderChannel)
+        manager.createNotificationChannel(reminders)
         manager.createNotificationChannel(lockChannel)
-        manager.createNotificationChannel(morningChannel)
+        manager.createNotificationChannel(nightChannel)
     }
 
-    fun showStudyReminderNotification(
-        context: Context,
-        task: StudyTaskEntity,
-        isRevision: Boolean = false
-    ) {
+    fun showTaskReminderNotification(context: Context, task: StudyTaskEntity) {
         ensureChannels(context)
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val notificationId = taskNotificationId(task.id)
+        val notifId = taskNotificationId(task.id)
 
         val openPending = PendingIntent.getActivity(
             context,
-            notificationId,
+            notifId,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
             PENDING_FLAGS
         )
 
-        val markDonePending = PendingIntent.getBroadcast(
+        val donePending = PendingIntent.getBroadcast(
             context,
             (task.id * 10 + 1).toInt(),
             Intent(context, StudyAlarmReceiver::class.java).apply {
                 action = StudyAlarmReceiver.ACTION_MARK_DONE
                 putExtra(StudyAlarmReceiver.EXTRA_TASK_ID, task.id)
-                putExtra(StudyAlarmReceiver.EXTRA_NOTIFICATION_ID, notificationId)
+                putExtra(StudyAlarmReceiver.EXTRA_NOTIFICATION_ID, notifId)
             },
             PENDING_FLAGS
         )
 
-        val startLockPending = PendingIntent.getBroadcast(
+        val lockPending = PendingIntent.getBroadcast(
             context,
             (task.id * 10 + 2).toInt(),
             Intent(context, StudyAlarmReceiver::class.java).apply {
                 action = StudyAlarmReceiver.ACTION_START_FOCUS_LOCK
                 putExtra(StudyAlarmReceiver.EXTRA_TASK_ID, task.id)
-                putExtra(StudyAlarmReceiver.EXTRA_TASK_TITLE, "${task.subjectTag}: ${task.title}")
-                putExtra(StudyAlarmReceiver.EXTRA_NOTIFICATION_ID, notificationId)
+                putExtra(StudyAlarmReceiver.EXTRA_TASK_TITLE, "${task.category}: ${task.title}")
+                putExtra(StudyAlarmReceiver.EXTRA_NOTIFICATION_ID, notifId)
             },
             PENDING_FLAGS
         )
 
-        val header = if (isRevision) {
-            "[${task.subjectTag}] Active Recall Revision Due"
-        } else {
-            "[${task.subjectTag}] Study Session Due"
-        }
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_STUDY_REMINDERS)
+        val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_shield_notification)
-            .setContentTitle(header)
+            .setContentTitle("${task.category} Reminder")
             .setContentText(task.title)
-            .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .bigText("${task.title}\nTap 'Start 12-Min Focus Lock' to engage distraction quarantine.")
-            )
+            .setStyle(NotificationCompat.BigTextStyle().bigText("${task.title}\nTap 'Start 12m Lock' to stay rooted."))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(openPending)
             .setAutoCancel(true)
-            .addAction(R.drawable.ic_shield_notification, "Mark Done", markDonePending)
-            .addAction(R.drawable.ic_shield_notification, "Start 12-Min Focus Lock", startLockPending)
+            .addAction(R.drawable.ic_shield_notification, "Done", donePending)
+            .addAction(R.drawable.ic_shield_notification, "Start 12m Lock", lockPending)
             .build()
 
-        manager.notify(notificationId, notification)
+        manager.notify(notifId, notification)
     }
 
-    fun showMorningProofAlarmNotification(context: Context) {
+    fun showNightSummaryNotification(
+        context: Context,
+        verdictTitle: String,
+        verdictBody: String
+    ) {
         ensureChannels(context)
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val fullScreenIntent = Intent(context, MorningAlarmActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val fullScreenPending = PendingIntent.getActivity(
+
+        val openReportPending = PendingIntent.getActivity(
             context,
-            MORNING_ALARM_NOTIFICATION_ID,
-            fullScreenIntent,
+            NIGHT_SUMMARY_NOTIFICATION_ID,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_TAB, "report")
+            },
             PENDING_FLAGS
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_MORNING_ALARM)
+        val notification = NotificationCompat.Builder(context, CHANNEL_NIGHT_SUMMARY)
             .setSmallIcon(R.drawable.ic_shield_notification)
-            .setContentTitle("Morning Study Proof Alarm")
-            .setContentText("Solve 3 recall questions to dismiss alarm.")
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setOngoing(true)
-            .setFullScreenIntent(fullScreenPending, true)
-            .setContentIntent(fullScreenPending)
+            .setContentTitle(verdictTitle)
+            .setContentText(verdictBody)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(verdictBody))
+            .setAutoCancel(true)
+            .setContentIntent(openReportPending)
             .build()
 
-        manager.notify(MORNING_ALARM_NOTIFICATION_ID, notification)
+        manager.notify(NIGHT_SUMMARY_NOTIFICATION_ID, notification)
     }
 
     fun buildLockCountdownNotification(
         context: Context,
         remainingText: String,
-        activeTaskTitle: String,
-        modeLabel: String
+        activeTaskTitle: String
     ): Notification {
         ensureChannels(context)
-        val lockScreenPending = PendingIntent.getActivity(
+        val lockPending = PendingIntent.getActivity(
             context,
             LOCK_NOTIFICATION_ID,
             Intent(context, LockOverlayActivity::class.java).apply {
@@ -171,19 +159,19 @@ object NotificationHelper {
 
         return NotificationCompat.Builder(context, CHANNEL_FOCUS_LOCK)
             .setSmallIcon(R.drawable.ic_shield_notification)
-            .setContentTitle("$modeLabel — $remainingText")
-            .setContentText(activeTaskTitle.ifBlank { "Distraction shield enforced" })
+            .setContentTitle("FocusShield Lock — $remainingText")
+            .setContentText(activeTaskTitle.ifBlank { "Staying rooted. Distractions paused." })
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(lockScreenPending)
+            .setContentIntent(lockPending)
             .build()
     }
 
-    fun cancelNotification(context: Context, notificationId: Int) {
-        context.getSystemService(NotificationManager::class.java)?.cancel(notificationId)
+    fun cancelNotification(context: Context, id: Int) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(id)
     }
 
     fun taskNotificationId(taskId: Long): Int = (10_000 + (taskId % 50_000)).toInt()

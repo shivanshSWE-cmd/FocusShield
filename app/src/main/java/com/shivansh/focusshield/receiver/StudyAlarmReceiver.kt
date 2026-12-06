@@ -5,9 +5,8 @@ import android.content.Context
 import android.content.Intent
 import com.shivansh.focusshield.FocusShieldApp
 import com.shivansh.focusshield.alarm.NotificationHelper
-import com.shivansh.focusshield.data.local.FocusSessionEntity
+import com.shivansh.focusshield.domain.UsageStatsTracker
 import com.shivansh.focusshield.service.FocusLockForegroundService
-import com.shivansh.focusshield.ui.screens.MorningAlarmActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,52 +25,35 @@ class StudyAlarmReceiver : BroadcastReceiver() {
                     ACTION_STUDY_REMINDER -> {
                         if (taskId > 0L) {
                             val task = app.container.database.studyTaskDao().getTaskById(taskId)
-                            if (task != null) {
-                                if (!task.isCompleted) {
-                                    NotificationHelper.showStudyReminderNotification(context, task, isRevision = false)
-                                }
-                                app.container.alarmScheduler.scheduleTaskReminder(task)
+                            if (task != null && !task.isCompleted) {
+                                NotificationHelper.showTaskReminderNotification(context, task)
                             }
                         }
                     }
 
-                    ACTION_SPACED_REVISION -> {
-                        if (taskId > 0L) {
-                            val task = app.container.database.studyTaskDao().getTaskById(taskId)
-                            if (task != null) {
-                                val reopened = app.container.spacedRepetition.resetTaskForRevision(task)
-                                app.container.database.studyTaskDao().updateTask(reopened)
-                                NotificationHelper.showStudyReminderNotification(context, reopened, isRevision = true)
-                            }
+                    ACTION_NIGHT_SUMMARY -> {
+                        val monitored = app.container.database.monitoredAppDao()
+                            .getMonitoredApps()
+                            .map { it.packageName }
+                            .toSet()
+                        val usage = UsageStatsTracker.collectTodayUsage(context, monitored)
+                        val verdict = app.container.lockEngine.computeTodayVerdict(usage.totalScrollingMinutes)
+                        val body = if (usage.hasUsagePermission) {
+                            "${verdict.subtitle} Total screen time: ${
+                                com.shivansh.focusshield.domain.LockEngine.formatMinutes(usage.totalPhoneScreenMinutes)
+                            }."
+                        } else {
+                            verdict.subtitle
                         }
-                    }
-
-                    ACTION_MORNING_PROOF_ALARM -> {
-                        NotificationHelper.showMorningProofAlarmNotification(context)
-                        context.startActivity(
-                            Intent(context, MorningAlarmActivity::class.java).apply {
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                            }
+                        NotificationHelper.showNightSummaryNotification(
+                            context = context,
+                            verdictTitle = verdict.title,
+                            verdictBody = body
                         )
                         val prefs = app.container.lockEngine.getSnapshot()
-                        if (prefs.morningAlarmEnabled) {
-                            app.container.alarmScheduler.scheduleMorningProofAlarm(
-                                prefs.morningAlarmHour,
-                                prefs.morningAlarmMinute
-                            )
-                        }
-                    }
-
-                    ACTION_INTENT_PASS_EXPIRED -> {
-                        val pkg = intent.getStringExtra(EXTRA_PACKAGE_NAME)
-                        app.container.preferencesManager.clearTempPass()
-                        FocusLockForegroundService.startSession(
-                            context = context,
-                            mode = FocusSessionEntity.MODE_ANTI_SCROLL_LOCK,
-                            durationMinutes = 12,
-                            triggerSource = "INTENT_PASS_EXPIRED",
-                            targetAppPackage = pkg,
-                            showOverlayImmediately = true
+                        app.container.alarmScheduler.scheduleNightSummary(
+                            prefs.nightlyReportHour,
+                            prefs.nightlyReportMinute
                         )
                     }
 
@@ -81,7 +63,7 @@ class StudyAlarmReceiver : BroadcastReceiver() {
                             NotificationHelper.taskNotificationId(taskId)
                         )
                         if (taskId > 0L) {
-                            app.container.lockEngine.completeTaskById(taskId)
+                            app.container.lockEngine.markTaskDoneById(taskId)
                         }
                         NotificationHelper.cancelNotification(context, notifId)
                     }
@@ -93,10 +75,8 @@ class StudyAlarmReceiver : BroadcastReceiver() {
                         )
                         val taskTitle = intent.getStringExtra(EXTRA_TASK_TITLE)
                         NotificationHelper.cancelNotification(context, notifId)
-                        FocusLockForegroundService.startSession(
+                        FocusLockForegroundService.startLock(
                             context = context,
-                            mode = FocusSessionEntity.MODE_ANTI_SCROLL_LOCK,
-                            durationMinutes = 12,
                             triggerSource = "NOTIFICATION",
                             explicitTaskId = taskId.takeIf { it > 0L },
                             explicitTaskTitle = taskTitle,
@@ -112,15 +92,12 @@ class StudyAlarmReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_STUDY_REMINDER = "com.shivansh.focusshield.ACTION_STUDY_REMINDER"
-        const val ACTION_SPACED_REVISION = "com.shivansh.focusshield.ACTION_SPACED_REVISION"
-        const val ACTION_MORNING_PROOF_ALARM = "com.shivansh.focusshield.ACTION_MORNING_PROOF_ALARM"
-        const val ACTION_INTENT_PASS_EXPIRED = "com.shivansh.focusshield.ACTION_INTENT_PASS_EXPIRED"
+        const val ACTION_NIGHT_SUMMARY = "com.shivansh.focusshield.ACTION_NIGHT_SUMMARY"
         const val ACTION_MARK_DONE = "com.shivansh.focusshield.ACTION_MARK_DONE"
         const val ACTION_START_FOCUS_LOCK = "com.shivansh.focusshield.ACTION_START_FOCUS_LOCK"
 
         const val EXTRA_TASK_ID = "extra_task_id"
         const val EXTRA_TASK_TITLE = "extra_task_title"
-        const val EXTRA_PACKAGE_NAME = "extra_package_name"
         const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
     }
 }

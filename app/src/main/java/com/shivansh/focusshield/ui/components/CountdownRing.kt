@@ -17,45 +17,52 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.shivansh.focusshield.service.FocusLockForegroundService
-import com.shivansh.focusshield.ui.theme.CrimsonDim
-import com.shivansh.focusshield.ui.theme.CrimsonWarning
-import com.shivansh.focusshield.ui.theme.ElectricCyan
-import com.shivansh.focusshield.ui.theme.ElectricCyanDim
-import com.shivansh.focusshield.ui.theme.NeonGreen
+import com.shivansh.focusshield.ui.theme.MutedSkyBlue
+import com.shivansh.focusshield.ui.theme.SoftSageDim
+import com.shivansh.focusshield.ui.theme.SoftSageGreen
+import com.shivansh.focusshield.ui.theme.SubtleBorder
+import com.shivansh.focusshield.ui.theme.TextPrimary
 import com.shivansh.focusshield.ui.theme.TextSecondary
+import com.shivansh.focusshield.ui.theme.WarmCoral
+import com.shivansh.focusshield.ui.theme.WarmCoralDim
 
 @Composable
 fun CountdownRing(
     isLockActive: Boolean,
     remainingMillis: Long,
     progress: Float,
-    readyDurationText: String,
-    modeSubtitle: String,
     modifier: Modifier = Modifier
 ) {
     val animatedProgress by animateFloatAsState(
-        targetValue = if (isLockActive) progress else 1f,
-        animationSpec = tween(durationMillis = 450),
-        label = "countdown_ring"
+        targetValue = if (isLockActive) progress.coerceIn(0f, 1f) else 1f,
+        animationSpec = tween(durationMillis = 400),
+        label = "ring_progress"
     )
 
-    val trackColor = if (isLockActive) CrimsonDim else ElectricCyanDim
-    val arcColor = if (isLockActive) CrimsonWarning else ElectricCyan
-    val statusColor = if (isLockActive) CrimsonWarning else NeonGreen
+    val trackColor = if (isLockActive) WarmCoralDim else SoftSageDim
+    val arcColor = if (isLockActive) WarmCoral else SoftSageGreen
 
     Box(
-        modifier = modifier.size(204.dp),
+        modifier = modifier.size(188.dp),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(204.dp)) {
-            val strokeWidth = 13.dp.toPx()
-            val inset = strokeWidth / 2f
-            val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+        Canvas(modifier = Modifier.size(188.dp)) {
+            val stroke = 11.dp.toPx()
+            val inset = stroke / 2f
+            val arcSize = Size(size.width - stroke, size.height - stroke)
             val topLeft = Offset(inset, inset)
 
+            drawArc(
+                color = SubtleBorder,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke)
+            )
             drawArc(
                 color = trackColor,
                 startAngle = -90f,
@@ -63,7 +70,7 @@ fun CountdownRing(
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
-                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
             drawArc(
                 color = arcColor,
@@ -72,31 +79,26 @@ fun CountdownRing(
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
-                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
         }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = if (isLockActive) "LOCKED" else "ARMED",
+                text = if (isLockActive) "LOCK ACTIVE" else "READY",
                 style = MaterialTheme.typography.labelMedium,
-                color = statusColor,
-                fontWeight = FontWeight.Bold
+                color = if (isLockActive) WarmCoral else MutedSkyBlue
             )
             Text(
-                text = if (isLockActive) {
-                    FocusLockForegroundService.formatMillis(remainingMillis)
-                } else {
-                    readyDurationText
-                },
+                text = if (isLockActive) FocusLockForegroundService.formatMillis(remainingMillis) else "12:00",
                 style = MaterialTheme.typography.displayLarge,
-                color = if (isLockActive) CrimsonWarning else MaterialTheme.colorScheme.onBackground
+                color = if (isLockActive) WarmCoral else TextPrimary
             )
             Text(
-                text = modeSubtitle,
+                text = if (isLockActive) "Calls + 1 app allowed" else "Calm shield armed",
                 style = MaterialTheme.typography.labelMedium,
                 color = TextSecondary
             )
