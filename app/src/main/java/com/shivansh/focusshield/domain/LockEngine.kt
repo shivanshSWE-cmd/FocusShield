@@ -17,7 +17,15 @@ data class DayVerdict(
     val subtitle: String,
     val sproutMoodLabel: String,
     val studyMinutesToday: Int,
-    val doomscrollLocksToday: Int
+    val doomscrollLocksToday: Int,
+    val reelsToday: Int
+)
+
+data class PlantGrowthStatus(
+    val stage: Int, // 0 = Seedling, 1 = Young Sprout, 2 = Leafy Plant, 3 = Blooming Plant
+    val stageName: String,
+    val todayStudyMinutes: Int,
+    val streakDays: Int
 )
 
 class LockEngine(
@@ -197,6 +205,7 @@ class LockEngine(
             .sumOf { it.actualDurationSec } / 60
         val autoLocks = sessions.count { it.status == FocusSessionEntity.STATUS_AUTO_TRIGGERED_LOCK ||
             (it.blockedAttemptsCount > 0 && it.plannedDurationSec == PreferencesManager.LOCK_DURATION_SEC) }
+        val reelsToday = preferencesManager.getSnapshot().effectiveReelsToday()
 
         val studyFormatted = formatMinutes(studyMinutes)
         val scrollFormatted = formatMinutes(scrollMinutesFromUsage)
@@ -204,33 +213,82 @@ class LockEngine(
         return when {
             studyMinutes >= 90 && scrollMinutesFromUsage <= 45 -> DayVerdict(
                 title = "Balanced Day — $studyFormatted Focused vs $scrollFormatted Scrolled",
-                subtitle = "Sprout thrived today with steady, distraction-free focus.",
+                subtitle = "Sprout bloomed today with steady, distraction-free focus.",
                 sproutMoodLabel = "Rooted & Calm",
                 studyMinutesToday = studyMinutes,
-                doomscrollLocksToday = autoLocks
+                doomscrollLocksToday = autoLocks,
+                reelsToday = reelsToday
             )
             studyMinutes >= 30 -> DayVerdict(
                 title = "Steady Progress — $studyFormatted Focused vs $scrollFormatted Scrolled",
-                subtitle = "Good momentum. A calm 12-min lock tomorrow morning will lock it in.",
+                subtitle = "Good momentum. Your cute plant grew stronger today.",
                 sproutMoodLabel = "Growing Steadily",
                 studyMinutesToday = studyMinutes,
-                doomscrollLocksToday = autoLocks
+                doomscrollLocksToday = autoLocks,
+                reelsToday = reelsToday
             )
             scrollMinutesFromUsage > 60 -> DayVerdict(
                 title = "Heavy Scroll Day — $studyFormatted Focused vs $scrollFormatted Scrolled",
-                subtitle = "Sprout felt pulled by feeds today. Rest up and start fresh tomorrow.",
+                subtitle = "Sprout felt pulled by $reelsToday Reels/Shorts today. Rest up and start fresh.",
                 sproutMoodLabel = "Needs Rest",
                 studyMinutesToday = studyMinutes,
-                doomscrollLocksToday = autoLocks
+                doomscrollLocksToday = autoLocks,
+                reelsToday = reelsToday
             )
             else -> DayVerdict(
                 title = "Quiet Day — $studyFormatted Focused vs $scrollFormatted Scrolled",
                 subtitle = "Start a 12-minute focus session or add a quick study task to grow Sprout.",
                 sproutMoodLabel = "Resting Calmly",
                 studyMinutesToday = studyMinutes,
-                doomscrollLocksToday = autoLocks
+                doomscrollLocksToday = autoLocks,
+                reelsToday = reelsToday
             )
         }
+    }
+
+    suspend fun computePlantGrowth(recentSessions: List<FocusSessionEntity>): PlantGrowthStatus {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val todayStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
+
+        val todayMinutes = recentSessions
+            .filter { it.startTimeEpochMillis >= todayStart && it.status == FocusSessionEntity.STATUS_COMPLETED }
+            .sumOf { it.actualDurationSec } / 60
+
+        val completedDays = recentSessions
+            .filter { it.status == FocusSessionEntity.STATUS_COMPLETED }
+            .map {
+                java.time.Instant.ofEpochMilli(it.startTimeEpochMillis).atZone(zone).toLocalDate()
+            }
+            .toSet()
+
+        var streak = 0
+        var cursor = if (today in completedDays) today else today.minusDays(1)
+        while (cursor in completedDays) {
+            streak++
+            cursor = cursor.minusDays(1)
+        }
+
+        val growthPoints = todayMinutes + streak * 15
+        val stage = when {
+            growthPoints >= 75 || todayMinutes >= 60 -> 3
+            growthPoints >= 35 || todayMinutes >= 25 -> 2
+            growthPoints >= 10 || todayMinutes >= 1 -> 1
+            else -> 0
+        }
+        val stageName = when (stage) {
+            3 -> "Blooming Plant"
+            2 -> "Leafy Plant"
+            1 -> "Young Sprout"
+            else -> "Tiny Seedling"
+        }
+
+        return PlantGrowthStatus(
+            stage = stage,
+            stageName = stageName,
+            todayStudyMinutes = todayMinutes,
+            streakDays = streak
+        )
     }
 
     suspend fun seedDefaultsIfNeeded() {

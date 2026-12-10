@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
+import java.time.LocalDate
 
 private val Context.focusShieldPrefsV3: DataStore<Preferences> by preferencesDataStore(
     name = "focus_shield_prefs_v3"
@@ -31,6 +32,8 @@ data class FocusShieldPreferences(
     val requireQuestionsToUnlockEarly: Boolean = true,
     val lastSessionBrokenEarly: Boolean = false,
     val doomscrollWarningUntilMillis: Long = 0L,
+    val dailyReelsCount: Int = 0,
+    val dailyReelsDayKey: Long = 0L,
     val nightlyReportHour: Int = 21,
     val nightlyReportMinute: Int = 30,
     val onboardingDismissed: Boolean = false,
@@ -41,6 +44,9 @@ data class FocusShieldPreferences(
 
     fun remainingMillis(nowMillis: Long = System.currentTimeMillis()): Long =
         (lockEndTimeEpochMillis - nowMillis).coerceAtLeast(0L)
+
+    fun effectiveReelsToday(todayKey: Long = LocalDate.now().toEpochDay()): Int =
+        if (dailyReelsDayKey == todayKey) dailyReelsCount else 0
 }
 
 class PreferencesManager(private val context: Context) {
@@ -63,6 +69,8 @@ class PreferencesManager(private val context: Context) {
         val REQUIRE_QUESTIONS_UNLOCK = booleanPreferencesKey("require_questions_unlock")
         val LAST_SESSION_BROKEN_EARLY = booleanPreferencesKey("last_session_broken_early")
         val DOOMSCROLL_WARNING_UNTIL = longPreferencesKey("doomscroll_warning_until")
+        val DAILY_REELS_COUNT = intPreferencesKey("daily_reels_count")
+        val DAILY_REELS_DAY_KEY = longPreferencesKey("daily_reels_day_key")
         val NIGHTLY_HOUR = intPreferencesKey("nightly_hour")
         val NIGHTLY_MINUTE = intPreferencesKey("nightly_minute")
         val ONBOARDING_DISMISSED = booleanPreferencesKey("onboarding_dismissed")
@@ -85,6 +93,8 @@ class PreferencesManager(private val context: Context) {
                 requireQuestionsToUnlockEarly = p[Keys.REQUIRE_QUESTIONS_UNLOCK] ?: true,
                 lastSessionBrokenEarly = p[Keys.LAST_SESSION_BROKEN_EARLY] ?: false,
                 doomscrollWarningUntilMillis = p[Keys.DOOMSCROLL_WARNING_UNTIL] ?: 0L,
+                dailyReelsCount = p[Keys.DAILY_REELS_COUNT] ?: 0,
+                dailyReelsDayKey = p[Keys.DAILY_REELS_DAY_KEY] ?: 0L,
                 nightlyReportHour = p[Keys.NIGHTLY_HOUR] ?: 21,
                 nightlyReportMinute = p[Keys.NIGHTLY_MINUTE] ?: 30,
                 onboardingDismissed = p[Keys.ONBOARDING_DISMISSED] ?: false,
@@ -96,6 +106,19 @@ class PreferencesManager(private val context: Context) {
 
     fun getDirectBootLockEndTime(): Long =
         directBootPrefs?.getLong(KEY_DIRECT_BOOT_LOCK_END, 0L) ?: 0L
+
+    suspend fun incrementDailyReelsCount(): Int {
+        val todayKey = LocalDate.now().toEpochDay()
+        var updated = 1
+        context.focusShieldPrefsV3.edit { p ->
+            val currentDay = p[Keys.DAILY_REELS_DAY_KEY] ?: 0L
+            val currentCount = if (currentDay == todayKey) (p[Keys.DAILY_REELS_COUNT] ?: 0) else 0
+            updated = currentCount + 1
+            p[Keys.DAILY_REELS_DAY_KEY] = todayKey
+            p[Keys.DAILY_REELS_COUNT] = updated
+        }
+        return updated
+    }
 
     suspend fun setActiveLock(
         lockEndTimeEpochMillis: Long,

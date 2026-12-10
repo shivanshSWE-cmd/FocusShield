@@ -103,7 +103,8 @@ fun DayReportScreen(viewModel: FocusShieldViewModel) {
                 ) {
                     SproutMascot(
                         mood = report.sproutMood,
-                        mascotSize = 104.dp,
+                        growthStatus = report.plantGrowth,
+                        mascotSize = 112.dp,
                         captionOverride = "Sprout's Mood: ${report.verdict.sproutMoodLabel}"
                     )
                     Text(
@@ -145,6 +146,26 @@ fun DayReportScreen(viewModel: FocusShieldViewModel) {
                         LockEngine.formatMinutes(report.usageSummary.totalPhoneScreenMinutes)
                     } else "--",
                     accent = MutedSkyBlue,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ReportMetricTile(
+                    label = "Reels / Shorts Today",
+                    value = "${report.verdict.reelsToday}",
+                    accent = if (report.verdict.reelsToday >= 20) WarmCoral else MutedSkyBlue,
+                    modifier = Modifier.weight(1f)
+                )
+                ReportMetricTile(
+                    label = "Doomscroll Locks",
+                    value = "${report.verdict.doomscrollLocksToday}",
+                    accent = WarmCoral,
                     modifier = Modifier.weight(1f)
                 )
             }

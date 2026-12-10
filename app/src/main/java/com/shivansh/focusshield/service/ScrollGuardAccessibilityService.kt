@@ -50,6 +50,7 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
     private val swipeTimestampsMs = ArrayDeque<Long>()
 
     private var lastInterventionElapsedMs: Long = 0L
+    private lateinit var reelsCounterOverlay: ReelsCounterOverlay
 
     private val dwellCheckRunnable = object : Runnable {
         override fun run() {
@@ -66,6 +67,11 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
             if (rootPkg == pkg && ShortsDetector.isShortFormFeedActive(pkg, root)) {
                 lastShortFeedSeenElapsedMs = nowElapsed
                 val continuousMs = nowElapsed - shortFeedStartElapsedMs
+                reelsCounterOverlay.updateAndShow(
+                    sessionSwipes = swipeTimestampsMs.size.coerceAtLeast(1),
+                    sessionSeconds = (continuousMs / 1000L).toInt(),
+                    dailyReels = prefs.effectiveReelsToday().coerceAtLeast(1)
+                )
                 if (continuousMs > DOOMSCROLL_TIME_LIMIT_MS) {
                     triggerDoomscrollLock(pkg, nowElapsed)
                     return
@@ -81,6 +87,7 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        reelsCounterOverlay = ReelsCounterOverlay(this)
         allowedCallPackages = CallAndAppWhitelistPolicy.resolveAllowedCallPackages(this)
         val app = applicationContext as? FocusShieldApp ?: return
 
@@ -171,12 +178,18 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
         }
 
         // Actively inside Reels / Shorts vertical feed
-        if (activeShortFeedPkg != pkg || shortFeedStartElapsedMs == 0L ||
+        val isNewFeedSession = activeShortFeedPkg != pkg || shortFeedStartElapsedMs == 0L ||
             (nowElapsed - lastShortFeedSeenElapsedMs) > SHORT_FEED_EXIT_GRACE_MS
-        ) {
+        if (isNewFeedSession) {
             activeShortFeedPkg = pkg
             shortFeedStartElapsedMs = nowElapsed
             swipeTimestampsMs.clear()
+            // Count the initial Reel/Short opened on entry
+            swipeTimestampsMs.addLast(nowElapsed)
+            lastSwipeRecordedElapsedMs = nowElapsed
+            serviceScope.launch {
+                (applicationContext as? FocusShieldApp)?.container?.preferencesManager?.incrementDailyReelsCount()
+            }
             handler.removeCallbacks(dwellCheckRunnable)
             handler.postDelayed(dwellCheckRunnable, DWELL_POLL_INTERVAL_MS)
         }
@@ -186,7 +199,7 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
         val isSwipeEvent = safeEvent.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
             (safeEvent.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && isSwipeContainer(safeEvent))
 
-        if (isSwipeEvent && (nowElapsed - lastSwipeRecordedElapsedMs) >= SWIPE_DEBOUNCE_MS) {
+        if (!isNewFeedSession && isSwipeEvent && (nowElapsed - lastSwipeRecordedElapsedMs) >= SWIPE_DEBOUNCE_MS) {
             lastSwipeRecordedElapsedMs = nowElapsed
             swipeTimestampsMs.addLast(nowElapsed)
             while (swipeTimestampsMs.isNotEmpty() &&
@@ -194,9 +207,17 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
             ) {
                 swipeTimestampsMs.removeFirst()
             }
+            serviceScope.launch {
+                (applicationContext as? FocusShieldApp)?.container?.preferencesManager?.incrementDailyReelsCount()
+            }
         }
 
         val continuousDurationMs = nowElapsed - shortFeedStartElapsedMs
+        reelsCounterOverlay.updateAndShow(
+            sessionSwipes = swipeTimestampsMs.size,
+            sessionSeconds = (continuousDurationMs / 1000L).toInt(),
+            dailyReels = prefs.effectiveReelsToday().coerceAtLeast(swipeTimestampsMs.size)
+        )
         if (continuousDurationMs > DOOMSCROLL_TIME_LIMIT_MS ||
             swipeTimestampsMs.size > DOOMSCROLL_SWIPE_LIMIT
         ) {
@@ -281,6 +302,9 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
 
     private fun resetShortFeedTracking() {
         handler.removeCallbacks(dwellCheckRunnable)
+        if (::reelsCounterOverlay.isInitialized) {
+            reelsCounterOverlay.hide()
+        }
         activeShortFeedPkg = null
         shortFeedStartElapsedMs = 0L
         lastShortFeedSeenElapsedMs = 0L
@@ -293,6 +317,9 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(dwellCheckRunnable)
+        if (::reelsCounterOverlay.isInitialized) {
+            reelsCounterOverlay.release()
+        }
         serviceScope.cancel()
         super.onDestroy()
     }

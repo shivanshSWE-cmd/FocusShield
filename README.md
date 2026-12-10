@@ -1,16 +1,20 @@
-# FocusShield — Calm Study Focus & Smart Anti-Doomscroll (v3.0)
+# FocusShield — Calm Study Focus & Smart Anti-Doomscroll (v3.1)
 
 FocusShield is an eye-comfort, offline-first Android study companion and smart Reels/Shorts doomscroll guard for **Samsung Galaxy (One UI 9.0 / Android 17)**.
 
 ## Download & Update from GitHub Releases
 1. On your phone, open **https://github.com/shivanshSWE-cmd/FocusShield/releases/latest**
-2. Download **`FocusShield-v3.0.0.apk`** and tap to install.
+2. Download **`FocusShield-v3.1.0.apk`** and tap to install.
 
 ---
 
-## Core Design & Features (v3.0)
+## What's New in v3.1
+- **Live BrainPill-Style Reels/Shorts Counter:** Displays a crisp, non-touchable floating counter pill (`X/8 Reels • Ys (Z today)`) while watching YouTube Shorts or Instagram Reels, plus persistent daily Reels/Shorts counts in **Home** and **Day Report** (resets automatically at midnight).
+- **Daily-Growing Cute Potted Plant ("Sprout"):** Redesigned **Sprout** as a cute potted plant that visibly grows across 4 stages (`Tiny Seedling` -> `Young Sprout` -> `Leafy Plant` -> `Blooming Plant`) as you log daily study minutes and streaks.
+
+## Core Design & Features (v3.0+)
 - **Eye-Comfort Warm OLED Palette:** Deep Charcoal (`#121417`), Warm Slate (`#1B1F24`), Soft Sage Green (`#6BCB77`), Muted Sky Blue (`#64B5F6`), and Warm Coral (`#E57373`).
-- **Sprout Companion Mascot:** Interactive animated tree mascot reacting to Idle, Focusing (soft glow + growing leaves), Reels Warning (worried drooping leaves), and Sleepy (falling leaf after early exit).
+- **Sprout Companion Mascot:** Interactive animated potted plant mascot reacting to Idle, Focusing (soft glow + growing leaves), Reels Warning (worried drooping leaves), and Sleepy (falling leaf after early exit).
 - **Smart Conditional Reels & Shorts Detection:**
   - Never blocks YouTube or Instagram on launch, and never interrupts long-form YouTube videos, search, or Instagram DMs.
   - Inspects `AccessibilityNodeInfo` for short-form vertical feeds (`reel_recycler`, `shorts_player`, `clips_viewer`, `reel_viewer`) and triggers a **12-Minute Scroll Lock** only after **>90s continuous Reels/Shorts scrolling** OR **>8 consecutive swipes within 2 minutes**.

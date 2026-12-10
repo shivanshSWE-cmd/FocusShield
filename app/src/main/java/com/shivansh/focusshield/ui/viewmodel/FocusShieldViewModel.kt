@@ -26,6 +26,7 @@ import com.shivansh.focusshield.data.local.StudyTaskEntity
 import com.shivansh.focusshield.domain.CallAndAppWhitelistPolicy
 import com.shivansh.focusshield.domain.DailyUsageSummary
 import com.shivansh.focusshield.domain.DayVerdict
+import com.shivansh.focusshield.domain.PlantGrowthStatus
 import com.shivansh.focusshield.domain.UsageStatsTracker
 import com.shivansh.focusshield.service.FocusLockForegroundService
 import com.shivansh.focusshield.service.ScrollGuardAccessibilityService
@@ -51,6 +52,8 @@ data class HomeUiState(
     val remainingMillis: Long = 0L,
     val lockProgress: Float = 0f,
     val sproutMood: SproutMood = SproutMood.IDLE,
+    val plantGrowth: PlantGrowthStatus = PlantGrowthStatus(0, "Tiny Seedling", 0, 0),
+    val reelsTodayCount: Int = 0,
     val tasks: List<StudyTaskEntity> = emptyList(),
     val allowedSingleAppName: String = "",
     val isShieldHealthy: Boolean = false
@@ -63,7 +66,8 @@ data class RecallUiState(
 )
 
 data class DayReportUiState(
-    val verdict: DayVerdict = DayVerdict("Quiet Day", "Start a calm 12m lock to grow Sprout.", "Resting Calmly", 0, 0),
+    val verdict: DayVerdict = DayVerdict("Quiet Day", "Start a calm 12m lock to grow Sprout.", "Resting Calmly", 0, 0, 0),
+    val plantGrowth: PlantGrowthStatus = PlantGrowthStatus(0, "Tiny Seedling", 0, 0),
     val usageSummary: DailyUsageSummary = DailyUsageSummary(false, 0, 0, emptyList()),
     val recentSessions: List<FocusSessionEntity> = emptyList(),
     val sproutMood: SproutMood = SproutMood.IDLE
@@ -137,9 +141,10 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
     val homeState: StateFlow<HomeUiState> = combine(
         lockEngine.preferencesFlow,
         db.studyTaskDao().observeAllTasks(),
+        db.focusSessionDao().observeRecentSessions(),
         tickerFlow,
         usageRefreshTick
-    ) { prefs, tasks, now, _ ->
+    ) { prefs, tasks, sessions, now, _ ->
         val remaining = prefs.remainingMillis(now)
         val isActive = remaining > 0L
         val progress = if (isActive && prefs.plannedDurationSec > 0) {
@@ -153,11 +158,15 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
             else -> SproutMood.IDLE
         }
 
+        val growth = lockEngine.computePlantGrowth(sessions)
+
         HomeUiState(
             isLockActive = isActive,
             remainingMillis = remaining,
             lockProgress = progress,
             sproutMood = mood,
+            plantGrowth = growth,
+            reelsTodayCount = prefs.effectiveReelsToday(),
             tasks = tasks,
             allowedSingleAppName = prefs.allowedSingleAppName,
             isShieldHealthy = ScrollGuardAccessibilityService.isServiceEnabled(app) && Settings.canDrawOverlays(app)
@@ -245,8 +254,9 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
             val usage = UsageStatsTracker.collectTodayUsage(app, monitored)
             val verdict = lockEngine.computeTodayVerdict(usage.totalScrollingMinutes)
             val sessions = db.focusSessionDao().getSessionsSince(
-                System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)
+                System.currentTimeMillis() - TimeUnit.DAYS.toMillis(30)
             )
+            val growth = lockEngine.computePlantGrowth(sessions)
             val prefs = lockEngine.getSnapshot()
             val mood = when {
                 prefs.isLockActive() -> SproutMood.FOCUSING
@@ -256,6 +266,7 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
             }
             _dayReportState.value = DayReportUiState(
                 verdict = verdict,
+                plantGrowth = growth,
                 usageSummary = usage,
                 recentSessions = sessions,
                 sproutMood = mood

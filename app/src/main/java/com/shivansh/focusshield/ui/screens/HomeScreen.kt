@@ -62,6 +62,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.shivansh.focusshield.data.local.StudyTaskEntity
+import com.shivansh.focusshield.domain.LockEngine
 import com.shivansh.focusshield.ui.components.CountdownRing
 import com.shivansh.focusshield.ui.components.SproutMascot
 import com.shivansh.focusshield.ui.theme.DeepCharcoal
@@ -174,8 +175,55 @@ fun HomeScreen(
                     ) {
                         SproutMascot(
                             mood = state.sproutMood,
+                            growthStatus = state.plantGrowth,
                             growthProgress = state.lockProgress
                         )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                color = DeepCharcoal,
+                                border = BorderStroke(1.dp, SubtleBorder)
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    Text(
+                                        text = "${state.reelsTodayCount}",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = if (state.reelsTodayCount >= 20) WarmCoral else MutedSkyBlue,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Reels / Shorts Today",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                color = DeepCharcoal,
+                                border = BorderStroke(1.dp, SubtleBorder)
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    Text(
+                                        text = LockEngine.formatMinutes(state.plantGrowth.todayStudyMinutes),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = SoftSageGreen,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Studied Today",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                        }
 
                         CountdownRing(
                             isLockActive = state.isLockActive,
