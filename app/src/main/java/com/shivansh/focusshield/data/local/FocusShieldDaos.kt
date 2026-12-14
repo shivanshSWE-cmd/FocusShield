@@ -151,3 +151,21 @@ interface DailyStatDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertStat(stat: DailyStatEntity)
 }
+
+@Dao
+interface CognitiveDao {
+    @Query("SELECT * FROM cognitive_attempts ORDER BY timestampEpochMillis DESC LIMIT 60")
+    fun observeRecentAttempts(): Flow<List<CognitiveAttemptEntity>>
+
+    @Query("SELECT * FROM cognitive_attempts ORDER BY timestampEpochMillis DESC LIMIT 60")
+    suspend fun getRecentAttempts(): List<CognitiveAttemptEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAttempt(attempt: CognitiveAttemptEntity): Long
+
+    @Query("SELECT * FROM iq_reports ORDER BY createdAtEpochMillis DESC")
+    fun observeAllReports(): Flow<List<IqReportEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertReport(report: IqReportEntity): Long
+}

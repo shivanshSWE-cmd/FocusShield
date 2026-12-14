@@ -200,6 +200,12 @@ fun ShieldSetupScreen(viewModel: FocusShieldViewModel) {
                         onCheckedChange = viewModel::setMindfulPauseEnabled
                     )
                     RuleSwitchRow(
+                        title = "Cognitive Unlock Mode (~25s Brain Puzzle)",
+                        subtitle = "Requires solving 1 non-repeating Matrix or Spatial Rotation puzzle (+25 XP) to dismiss Mindful Pause.",
+                        checked = setup.cognitiveGateEnabled,
+                        onCheckedChange = viewModel::setCognitiveGateEnabled
+                    )
+                    RuleSwitchRow(
                         title = "Require 3 Recall Questions to Unlock",
                         subtitle = "Standard sessions require answering 3 questions to abort early.",
                         checked = setup.requireQuestionsToUnlockEarly,

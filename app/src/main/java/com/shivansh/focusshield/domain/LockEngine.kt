@@ -57,8 +57,73 @@ class LockEngine(
     private val monitoredAppDao = database.monitoredAppDao()
     private val windowDao = database.scheduledWindowDao()
     private val dailyStatDao = database.dailyStatDao()
+    private val cognitiveDao = database.cognitiveDao()
 
     val preferencesFlow = preferencesManager.preferencesFlow
+
+    suspend fun recordCognitiveAttempt(
+        domain: CognitiveDomain,
+        difficultyTier: Int,
+        isCorrect: Boolean,
+        reactionLatencyMs: Long,
+        awardXp: Int = if (isCorrect) 25 else 0
+    ): Int {
+        cognitiveDao.insertAttempt(
+            com.shivansh.focusshield.data.local.CognitiveAttemptEntity(
+                domain = domain.name,
+                difficultyTier = difficultyTier,
+                isCorrect = isCorrect,
+                reactionLatencyMs = reactionLatencyMs,
+                xpAwarded = awardXp
+            )
+        )
+        if (awardXp > 0) {
+            preferencesManager.addFocusXpAndStreak(
+                xpDelta = awardXp,
+                healthDelta = 6,
+                countsForStreak = false
+            )
+            upsertTodayStatDelta(xpDelta = awardXp, healthSnapshot = preferencesManager.getSnapshot().treeHealth)
+        }
+        return awardXp
+    }
+
+    suspend fun calibrateNBack(accuracy: Float): Int {
+        val current = preferencesManager.getSnapshot().nBackLevel
+        val next = CognitiveGenerator.calibrateNBackLevel(current, accuracy)
+        preferencesManager.setNBackLevel(next)
+        return next
+    }
+
+    suspend fun saveIqReport(
+        candidateName: String,
+        result: PsychometricResult,
+        isMensaSelfReport: Boolean = false
+    ): com.shivansh.focusshield.data.local.IqReportEntity {
+        val preliminary = com.shivansh.focusshield.data.local.IqReportEntity(
+            candidateName = candidateName.ifBlank { "FocusShield Scholar" },
+            estimatedIq = result.estimatedIq,
+            thetaScore = result.thetaScore,
+            percentile = result.percentile,
+            stanine = result.stanine,
+            tScore = result.tScore,
+            patternScore = result.patternScore,
+            memoryScore = result.memoryScore,
+            spatialScore = result.spatialScore,
+            speedScore = result.speedScore,
+            durationSec = result.durationSec,
+            correctCount = result.correctCount,
+            totalItems = result.totalItems,
+            isMensaSelfReport = isMensaSelfReport
+        )
+        val insertedId = cognitiveDao.insertReport(preliminary)
+        return preliminary.copy(id = insertedId)
+    }
+
+    suspend fun startMensaShieldSession() {
+        val until = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(25)
+        preferencesManager.setMensaSessionUntil(until)
+    }
 
     suspend fun getSnapshot(): FocusShieldPreferences = preferencesManager.getSnapshot()
 

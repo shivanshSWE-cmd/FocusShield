@@ -18,18 +18,24 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.shivansh.focusshield.FocusShieldApp
+import com.shivansh.focusshield.data.local.CognitiveAttemptEntity
 import com.shivansh.focusshield.data.local.DailyStatEntity
 import com.shivansh.focusshield.data.local.FocusSessionEntity
 import com.shivansh.focusshield.data.local.ImportantQuestionEntity
+import com.shivansh.focusshield.data.local.IqReportEntity
 import com.shivansh.focusshield.data.local.MonitoredAppEntity
 import com.shivansh.focusshield.data.local.ScheduledWindowEntity
 import com.shivansh.focusshield.data.local.StudyTaskEntity
 import com.shivansh.focusshield.domain.AccountabilitySmsHelper
+import com.shivansh.focusshield.domain.AssessmentItemResponse
 import com.shivansh.focusshield.domain.CallAndAppWhitelistPolicy
+import com.shivansh.focusshield.domain.CognitiveDomain
 import com.shivansh.focusshield.domain.DailyUsageSummary
 import com.shivansh.focusshield.domain.DayVerdict
 import com.shivansh.focusshield.domain.MorningRecap
 import com.shivansh.focusshield.domain.PlantGrowthStatus
+import com.shivansh.focusshield.domain.PsychometricResult
+import com.shivansh.focusshield.domain.PsychometricScorer
 import com.shivansh.focusshield.domain.UsageStatsTracker
 import com.shivansh.focusshield.service.FocusLockForegroundService
 import com.shivansh.focusshield.service.ScrollGuardAccessibilityService
@@ -64,9 +70,18 @@ data class HomeUiState(
     val todayScrollMinutes: Int = 0,
     val quickRecallQuestion: ImportantQuestionEntity? = null,
     val morningRecap: MorningRecap? = null,
+    val cognitiveSharpnessIndex: Int = 50,
     val tasks: List<StudyTaskEntity> = emptyList(),
     val allowedSingleAppName: String = "",
     val isShieldHealthy: Boolean = false
+)
+
+data class CognitiveUiState(
+    val sharpnessIndex: Int = 50,
+    val nBackLevel: Int = 2,
+    val recentAttempts: List<CognitiveAttemptEntity> = emptyList(),
+    val reports: List<IqReportEntity> = emptyList(),
+    val defaultCandidateName: String = "Scholar"
 )
 
 data class RecallUiState(
@@ -105,6 +120,7 @@ data class ShieldSetupUiState(
     val requireQuestionsToUnlockEarly: Boolean = true,
     val shortFormDetectorEnabled: Boolean = true,
     val mindfulPauseEnabled: Boolean = true,
+    val cognitiveGateEnabled: Boolean = false,
     val continuousScrollThresholdSec: Int = 90,
     val scheduledWindows: List<ScheduledWindowEntity> = emptyList(),
     val accountabilityEnabled: Boolean = false,
@@ -164,6 +180,20 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    val cognitiveState: StateFlow<CognitiveUiState> = combine(
+        lockEngine.preferencesFlow,
+        db.cognitiveDao().observeRecentAttempts(),
+        db.cognitiveDao().observeAllReports()
+    ) { prefs, attempts, reports ->
+        CognitiveUiState(
+            sharpnessIndex = PsychometricScorer.computeReadinessIndex(attempts),
+            nBackLevel = prefs.nBackLevel,
+            recentAttempts = attempts,
+            reports = reports,
+            defaultCandidateName = prefs.accountabilityUserName
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), CognitiveUiState())
+
     val homeState: StateFlow<HomeUiState> = combine(
         lockEngine.preferencesFlow,
         db.studyTaskDao().observeAllTasks(),
@@ -171,6 +201,7 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
         db.importantQuestionDao().observeAllQuestions(),
         _dayReportState,
         morningRecapFlow,
+        cognitiveState,
         tickerFlow,
         usageRefreshTick
     ) { values ->
@@ -184,7 +215,8 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
         val questions = values[3] as List<ImportantQuestionEntity>
         val report = values[4] as DayReportUiState
         val recap = values[5] as MorningRecap?
-        val now = values[6] as Long
+        val cog = values[6] as CognitiveUiState
+        val now = values[7] as Long
 
         val remaining = prefs.remainingMillis(now)
         val isActive = remaining > 0L
@@ -224,6 +256,7 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
             todayScrollMinutes = scrollMins,
             quickRecallQuestion = quickCard,
             morningRecap = recap,
+            cognitiveSharpnessIndex = cog.sharpnessIndex,
             tasks = tasks,
             allowedSingleAppName = prefs.allowedSingleAppName,
             isShieldHealthy = ScrollGuardAccessibilityService.isServiceEnabled(app) && Settings.canDrawOverlays(app)
@@ -296,6 +329,7 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
             requireQuestionsToUnlockEarly = prefs.requireQuestionsToUnlockEarly,
             shortFormDetectorEnabled = prefs.shortFormDetectorEnabled,
             mindfulPauseEnabled = prefs.mindfulPauseEnabled,
+            cognitiveGateEnabled = prefs.cognitiveGateEnabled,
             continuousScrollThresholdSec = prefs.continuousScrollThresholdSec,
             scheduledWindows = windows,
             accountabilityEnabled = prefs.accountabilityEnabled,
@@ -582,6 +616,106 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setMindfulPauseEnabled(enabled: Boolean) {
         viewModelScope.launch { prefsManager.setMindfulPauseEnabled(enabled) }
+    }
+
+    fun setCognitiveGateEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsManager.setCognitiveGateEnabled(enabled) }
+    }
+
+    fun recordCognitivePractice(
+        domain: CognitiveDomain,
+        tier: Int,
+        isCorrect: Boolean,
+        latencyMs: Long
+    ) {
+        viewModelScope.launch {
+            lockEngine.recordCognitiveAttempt(domain, tier, isCorrect, latencyMs)
+        }
+    }
+
+    fun completeDualNBackPractice(accuracy: Float, avgLatencyMs: Long) {
+        viewModelScope.launch {
+            val level = prefsManager.getSnapshot().nBackLevel
+            val success = accuracy >= 0.65f
+            lockEngine.recordCognitiveAttempt(
+                domain = CognitiveDomain.DUAL_N_BACK,
+                difficultyTier = level,
+                isCorrect = success,
+                reactionLatencyMs = avgLatencyMs,
+                awardXp = if (success) 25 else 5
+            )
+            lockEngine.calibrateNBack(accuracy)
+        }
+    }
+
+    fun submitFullIqAssessment(
+        candidateName: String,
+        responses: List<AssessmentItemResponse>,
+        durationSec: Int
+    ) {
+        viewModelScope.launch {
+            val prefs = prefsManager.getSnapshot()
+            val recentSpan = db.cognitiveDao().getRecentAttempts()
+                .filter { it.domain == CognitiveDomain.REVERSE_OP_SPAN.name }
+            val spanAcc = if (recentSpan.isNotEmpty()) {
+                recentSpan.count { it.isCorrect }.toFloat() / recentSpan.size.toFloat()
+            } else null
+
+            val result = PsychometricScorer.scoreAssessment(
+                responses = responses,
+                totalDurationSec = durationSec,
+                rollingNBackLevel = prefs.nBackLevel,
+                rollingSpanAccuracy = spanAcc
+            )
+            responses.forEach { item ->
+                lockEngine.recordCognitiveAttempt(
+                    domain = item.domain,
+                    difficultyTier = item.difficultyTier,
+                    isCorrect = item.isCorrect,
+                    reactionLatencyMs = item.reactionLatencyMs,
+                    awardXp = 0
+                )
+            }
+            prefsManager.addFocusXpAndStreak(xpDelta = 40, healthDelta = 10, countsForStreak = true)
+            lockEngine.saveIqReport(candidateName = candidateName, result = result, isMensaSelfReport = false)
+        }
+    }
+
+    fun launchMensaShieldSession() {
+        viewModelScope.launch {
+            lockEngine.startMensaShieldSession()
+        }
+    }
+
+    fun recordMensaOfficialScore(candidateName: String, mensaIq: Int) {
+        viewModelScope.launch {
+            val iq = mensaIq.coerceIn(85, 145)
+            val z = (iq - 100f) / 15f
+            val pct = (PsychometricScorer.normalCdf(z.toDouble()) * 100.0).toFloat().coerceIn(16f, 99.9f)
+            val stanine = ((5f + 2f * z).toInt()).coerceIn(1, 9)
+            val tScore = (50f + z * 10f).toInt().coerceIn(30, 80)
+            val derivedDomain = ((iq - 70) * 1.15f).toInt().coerceIn(45, 98)
+
+            lockEngine.saveIqReport(
+                candidateName = candidateName,
+                result = PsychometricResult(
+                    estimatedIq = iq,
+                    thetaScore = z,
+                    percentile = pct,
+                    stanine = stanine,
+                    tScore = tScore,
+                    patternScore = derivedDomain,
+                    memoryScore = derivedDomain,
+                    spatialScore = derivedDomain,
+                    speedScore = derivedDomain,
+                    correctCount = 35,
+                    totalItems = 35,
+                    durationSec = 25 * 60,
+                    recommendations = listOf("Verified Mensa International score logged into FocusShield.")
+                ),
+                isMensaSelfReport = true
+            )
+        }
     }
 
     fun setContinuousScrollThresholdSec(seconds: Int) {

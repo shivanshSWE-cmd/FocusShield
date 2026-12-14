@@ -155,6 +155,11 @@ fun HomeScreen(
                         accent = CalmSageGreen,
                         containerColor = CalmSageDim
                     )
+                    TopStatBadge(
+                        label = "IQ Index ${state.cognitiveSharpnessIndex}",
+                        accent = CalmSageGreen,
+                        containerColor = CalmSageDim
+                    )
                     Spacer(modifier = Modifier.weight(1f))
                     TopStatBadge(
                         label = state.plantGrowth.tierName,

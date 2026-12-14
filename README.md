@@ -1,14 +1,21 @@
-# FocusShield — Behavioral Detachment & Calm Focus Sanctuary (v4.0)
+# FocusShield — Behavioral Detachment & Cognitive Gate Engine (v4.1)
 
-FocusShield is a low-arousal, eye-comfort Android focus sanctuary and Anti-Hook doomscroll blocker for **Samsung Galaxy (One UI 9.0 / Android 17)**.
+FocusShield is a low-arousal, eye-comfort Android focus sanctuary, procedural brain-exercise gatekeeper, and Anti-Hook doomscroll blocker for **Samsung Galaxy (One UI 9.0 / Android 17)**.
 
 ## Download & Update from GitHub Releases
 1. On your phone, open **https://github.com/shivanshSWE-cmd/FocusShield/releases/latest**
-2. Download **`FocusShield-v4.0.0.apk`** and tap to install.
+2. Download **`FocusShield-v4.1.0.apk`** and tap to install.
 
 ---
 
-## What's New in v4.0 (Behavioral Detachment Overhaul)
+## What's New in v4.1 (Cognitive Gate Engine & Psychometric IQ Report)
+- **Non-Repeating Procedural Cognitive Exercises (`CognitiveGenerator`):** Infinite deterministic-seed drills rendered via Jetpack Compose `Canvas` across **Progressive Matrices**, **Adaptive Dual N-Back** (auto-calibrating $N \ge 2$), **Reverse Operation Span**, and **Mental Polyomino Rotation**.
+- **Optional Cognitive Unlock Mode:** Toggle in **Shield** to require solving 1 non-repeating procedural puzzle (+25 XP) before dismissing Mindful Pause.
+- **35-Item Timed Fluid Intelligence Assessment (25:00):** Progressive Matrix + Spatial Polyomino items scored via IRT-weighted Theta ($\theta \rightarrow \text{IQ } 85\text{–}145$, Percentile, Stanine, T-Score, Sub-Domains).
+- **Official A4 PDF Report Exporter (`PdfDocument`):** Exports a crisp single-page report with vector Normal Distribution Bell Curve + Sub-Domain bars directly to `Downloads/FocusShield/` and Android Share sheet via `FileProvider`.
+- **Official Mensa International Launcher:** Launches `https://www.mensa.org/mensa-iq-challenge/` in a distraction-shielded `CustomTabsIntent` with a 25-minute shield timer and score logger.
+
+## Behavioral Detachment Core (v4.0+)
 - **Psychological Eye-Comfort Palette:** Deep Matte Obsidian (`#111315`), Warm Slate (`#191C20`), Calm Sage Green (`#7FB069`), Warm Sand Amber (`#D4A373`), and Warm Alabaster text (`#ECE8E1`) — zero harsh red badges.
 - **Anti-Hook Mindful Pause Gate:** Intercepts short-form feeds (Reels, Shorts, TikTok, Spotlight) with a translucent 4s inhale/exhale breathing circle, rewards **+15 XP** for returning to focus, or requires a continuous **4-second haptic press-and-hold** to proceed.
 - **5-Stage Evolving Tree Companion & Health:** Grows across 5 stages (*Seed & Sprout → Young Sapling → Rooted Tree → Flourishing Canopy → Blossom Elder Tree*) with Focus XP tiers (*Novice → Deep Worker → Monk Mode → Flow Master*), fireflies, blossoms, and tree health reactivity.

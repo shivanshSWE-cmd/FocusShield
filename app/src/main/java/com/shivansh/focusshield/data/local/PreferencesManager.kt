@@ -57,10 +57,16 @@ data class FocusShieldPreferences(
     val lastMorningRecapDayKey: Long = 0L,
     val onboardingDismissed: Boolean = false,
     val seededV3Defaults: Boolean = false,
-    val seededV4Defaults: Boolean = false
+    val seededV4Defaults: Boolean = false,
+    val nBackLevel: Int = 2,
+    val cognitiveGateEnabled: Boolean = false,
+    val mensaSessionUntilMillis: Long = 0L
 ) {
     fun isLockActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
         lockEndTimeEpochMillis > nowMillis
+
+    fun isMensaSessionActive(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        mensaSessionUntilMillis > nowMillis
 
     fun remainingMillis(nowMillis: Long = System.currentTimeMillis()): Long =
         (lockEndTimeEpochMillis - nowMillis).coerceAtLeast(0L)
@@ -125,6 +131,9 @@ class PreferencesManager(private val context: Context) {
         val ONBOARDING_DISMISSED = booleanPreferencesKey("onboarding_dismissed")
         val SEEDED_V3 = booleanPreferencesKey("seeded_v3")
         val SEEDED_V4 = booleanPreferencesKey("seeded_v4")
+        val N_BACK_LEVEL = intPreferencesKey("n_back_level")
+        val COGNITIVE_GATE_ENABLED = booleanPreferencesKey("cognitive_gate_enabled")
+        val MENSA_SESSION_UNTIL = longPreferencesKey("mensa_session_until")
     }
 
     val preferencesFlow: Flow<FocusShieldPreferences> = context.focusShieldPrefsV3.data
@@ -168,7 +177,10 @@ class PreferencesManager(private val context: Context) {
                 lastMorningRecapDayKey = p[Keys.LAST_MORNING_RECAP_DAY] ?: 0L,
                 onboardingDismissed = p[Keys.ONBOARDING_DISMISSED] ?: false,
                 seededV3Defaults = p[Keys.SEEDED_V3] ?: false,
-                seededV4Defaults = p[Keys.SEEDED_V4] ?: false
+                seededV4Defaults = p[Keys.SEEDED_V4] ?: false,
+                nBackLevel = (p[Keys.N_BACK_LEVEL] ?: 2).coerceIn(2, 6),
+                cognitiveGateEnabled = p[Keys.COGNITIVE_GATE_ENABLED] ?: false,
+                mensaSessionUntilMillis = p[Keys.MENSA_SESSION_UNTIL] ?: 0L
             )
         }
 
@@ -334,6 +346,18 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun markSeededV4Defaults() {
         context.focusShieldPrefsV3.edit { p -> p[Keys.SEEDED_V4] = true }
+    }
+
+    suspend fun setNBackLevel(level: Int) {
+        context.focusShieldPrefsV3.edit { p -> p[Keys.N_BACK_LEVEL] = level.coerceIn(2, 6) }
+    }
+
+    suspend fun setCognitiveGateEnabled(enabled: Boolean) {
+        context.focusShieldPrefsV3.edit { p -> p[Keys.COGNITIVE_GATE_ENABLED] = enabled }
+    }
+
+    suspend fun setMensaSessionUntil(untilMillis: Long) {
+        context.focusShieldPrefsV3.edit { p -> p[Keys.MENSA_SESSION_UNTIL] = untilMillis }
     }
 
     companion object {

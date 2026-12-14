@@ -97,6 +97,7 @@ fun RecallAndInsightsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val recallState by viewModel.recallState.collectAsState()
     val report by viewModel.dayReportState.collectAsState()
+    val cognitiveState by viewModel.cognitiveState.collectAsState()
 
     var subTab by remember { mutableIntStateOf(initialSubTab) }
     LaunchedEffect(initialSubTab) { subTab = initialSubTab }
@@ -140,14 +141,14 @@ fun RecallAndInsightsScreen(
                 .background(MatteObsidian)
                 .padding(innerPadding)
         ) {
-            // Sub-Navigation Segmented Bar (Clutter-free: Recall Deck vs Insights)
+            // Sub-Navigation Segmented Bar (Active Recall | Insights | Cognitive & IQ)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("Active Recall Deck", "Insights & JOMO Recap").forEachIndexed { idx, label ->
+                listOf("Active Recall", "Insights", "Cognitive & IQ").forEachIndexed { idx, label ->
                     val selected = subTab == idx
                     Surface(
                         modifier = Modifier
@@ -165,13 +166,15 @@ fun RecallAndInsightsScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = if (selected) CalmSageGreen else MutedCoolGray,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
                         )
                     }
                 }
             }
 
-            if (subTab == 0) {
+            if (subTab == 2) {
+                CognitiveAssessmentScreen(state = cognitiveState, viewModel = viewModel)
+            } else if (subTab == 0) {
                 if (flipMode && recallState.questions.isNotEmpty()) {
                     val item = recallState.questions[cardIndex % recallState.questions.size]
                     Column(
@@ -339,6 +342,37 @@ fun RecallAndInsightsScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // IQ & Cognitive Benchmark Card directly in Insights
+                    item {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { subTab = 2 },
+                            shape = RoundedCornerShape(16.dp),
+                            color = WarmSlateSurface,
+                            border = BorderStroke(1.dp, CalmSageGreen.copy(alpha = 0.5f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("IQ & COGNITIVE BENCHMARK", style = MaterialTheme.typography.labelMedium, color = CalmSageGreen)
+                                    Text(
+                                        text = "Sharpness Index ${cognitiveState.sharpnessIndex}/100 • Dual ${cognitiveState.nBackLevel}-Back",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = AlabasterText
+                                    )
+                                    Text(
+                                        text = "35-item timed test, PDF report & Mensa challenge ->",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MutedCoolGray
+                                    )
+                                }
+                            }
+                        }
+                    }
                     item {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),

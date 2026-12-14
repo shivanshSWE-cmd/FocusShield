@@ -124,9 +124,21 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
                     app.container.lockEngine.recordMindfulPauseResisted()
                 }
             },
-            onProceedAfterHold = { pkg ->
+            onProceedAfterGate = { pkg, solvedDomain, latencyMs ->
                 val nowElapsed = SystemClock.elapsedRealtime()
                 pauseBypassUntilByPkg[pkg] = nowElapsed + MINDFUL_PAUSE_BYPASS_GRACE_MS
+                if (solvedDomain != null && latencyMs != null) {
+                    val app = applicationContext as? FocusShieldApp
+                    serviceScope.launch {
+                        app?.container?.lockEngine?.recordCognitiveAttempt(
+                            domain = solvedDomain,
+                            difficultyTier = 2,
+                            isCorrect = true,
+                            reactionLatencyMs = latencyMs,
+                            awardXp = 25
+                        )
+                    }
+                }
                 // Start fresh scroll counter window from this conscious proceed
                 shortFeedStartElapsedMs = nowElapsed
                 lastShortFeedSeenElapsedMs = nowElapsed
@@ -200,6 +212,12 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
                 return
             }
 
+            // Mensa 25-minute Challenge Shield -> keep browser custom tab open cleanly
+            if (prefs.isMensaSessionActive(nowWall) && isBrowserPackage(pkg)) {
+                FocusLockForegroundService.collapseToPill(this)
+                return
+            }
+
             // Home Launcher stays responsive so user can reach calls or FocusShield
             if (isHomeLauncher(pkg)) {
                 return
@@ -263,14 +281,18 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
                 val container = (applicationContext as? FocusShieldApp)?.container ?: return@launch
                 container.lockEngine.recordReelOpenedToday()
 
-                // Present Mindful Pause Gate unless within conscious 3-min bypass window
+                // Present Mindful Pause / Cognitive Gate unless within conscious 3-min bypass window
                 val bypassUntil = pauseBypassUntilByPkg[pkg] ?: 0L
-                if (cachedPrefs.mindfulPauseEnabled && nowElapsed > bypassUntil && !mindfulPauseOverlay.isShowing) {
+                val showGate = (cachedPrefs.mindfulPauseEnabled || cachedPrefs.cognitiveGateEnabled) &&
+                    nowElapsed > bypassUntil &&
+                    !mindfulPauseOverlay.isShowing
+                if (showGate) {
                     val dailyReels = container.lockEngine.getSnapshot().effectiveReelsToday().coerceAtLeast(1)
                     mindfulPauseOverlay.show(
                         packageName = pkg,
                         appLabel = shortFeedLabel(pkg, appRule.appName),
-                        reelsToday = dailyReels
+                        reelsToday = dailyReels,
+                        requireCognitivePuzzle = cachedPrefs.cognitiveGateEnabled
                     )
                 }
             }
@@ -453,6 +475,15 @@ class ScrollGuardAccessibilityService : AccessibilityService() {
     private fun isHomeLauncher(pkg: String): Boolean =
         pkg.contains("launcher", ignoreCase = true) ||
             pkg == "com.sec.android.app.launcher"
+
+    private fun isBrowserPackage(pkg: String): Boolean =
+        pkg == "com.android.chrome" ||
+            pkg == "com.sec.android.app.sbrowser" ||
+            pkg.contains("browser", ignoreCase = true) ||
+            pkg.contains("firefox", ignoreCase = true) ||
+            pkg.contains("brave", ignoreCase = true) ||
+            pkg.contains("opera", ignoreCase = true) ||
+            pkg.contains("emmx", ignoreCase = true)
 
     private fun resetShortFeedTracking() {
         handler.removeCallbacks(dwellCheckRunnable)

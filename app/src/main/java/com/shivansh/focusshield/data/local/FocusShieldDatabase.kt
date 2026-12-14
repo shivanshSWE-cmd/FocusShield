@@ -14,9 +14,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FocusSessionEntity::class,
         MonitoredAppEntity::class,
         ScheduledWindowEntity::class,
-        DailyStatEntity::class
+        DailyStatEntity::class,
+        CognitiveAttemptEntity::class,
+        IqReportEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class FocusShieldDatabase : RoomDatabase() {
@@ -27,6 +29,7 @@ abstract class FocusShieldDatabase : RoomDatabase() {
     abstract fun monitoredAppDao(): MonitoredAppDao
     abstract fun scheduledWindowDao(): ScheduledWindowDao
     abstract fun dailyStatDao(): DailyStatDao
+    abstract fun cognitiveDao(): CognitiveDao
 
     companion object {
         @Volatile
@@ -50,6 +53,12 @@ abstract class FocusShieldDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                applyV5CognitiveTables(db)
+            }
+        }
+
         private val MIGRATION_1_4 = object : Migration(1, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 rebuildV3TablesPreservingTasks(db, fromV1 = true)
@@ -62,6 +71,54 @@ abstract class FocusShieldDatabase : RoomDatabase() {
                 rebuildV3TablesPreservingTasks(db, fromV1 = false)
                 applyV4SchemaUpgrade(db)
             }
+        }
+
+        private val MIGRATION_3_5 = object : Migration(3, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                applyV4SchemaUpgrade(db)
+                applyV5CognitiveTables(db)
+            }
+        }
+
+        private fun applyV5CognitiveTables(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `cognitive_attempts` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `domain` TEXT NOT NULL,
+                    `difficultyTier` INTEGER NOT NULL,
+                    `isCorrect` INTEGER NOT NULL,
+                    `reactionLatencyMs` INTEGER NOT NULL,
+                    `xpAwarded` INTEGER NOT NULL,
+                    `timestampEpochMillis` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_cognitive_attempts_timestampEpochMillis` ON `cognitive_attempts` (`timestampEpochMillis`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `iq_reports` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `candidateName` TEXT NOT NULL,
+                    `estimatedIq` INTEGER NOT NULL,
+                    `thetaScore` REAL NOT NULL,
+                    `percentile` REAL NOT NULL,
+                    `stanine` INTEGER NOT NULL,
+                    `tScore` INTEGER NOT NULL,
+                    `patternScore` INTEGER NOT NULL,
+                    `memoryScore` INTEGER NOT NULL,
+                    `spatialScore` INTEGER NOT NULL,
+                    `speedScore` INTEGER NOT NULL,
+                    `durationSec` INTEGER NOT NULL,
+                    `correctCount` INTEGER NOT NULL,
+                    `totalItems` INTEGER NOT NULL,
+                    `isMensaSelfReport` INTEGER NOT NULL,
+                    `pdfFilePath` TEXT NOT NULL,
+                    `createdAtEpochMillis` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
         }
 
         private fun applyV4SchemaUpgrade(db: SupportSQLiteDatabase) {
@@ -206,7 +263,7 @@ abstract class FocusShieldDatabase : RoomDatabase() {
                     FocusShieldDatabase::class.java,
                     "focus_shield.db"
                 )
-                    .addMigrations(MIGRATION_1_3, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_1_4, MIGRATION_2_4)
+                    .addMigrations(MIGRATION_1_3, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_1_4, MIGRATION_2_4, MIGRATION_3_5)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
