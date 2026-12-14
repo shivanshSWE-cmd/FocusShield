@@ -13,5 +13,7 @@ data class ImportantQuestionEntity(
     val revisionNote: String = "",
     val isStarred: Boolean = false,
     val timesReviewed: Int = 0,
-    val lastReviewedEpochMillis: Long? = null
+    val lastReviewedEpochMillis: Long? = null,
+    val masteredCount: Int = 0,
+    val nextReviewEpochMillis: Long = 0L
 )

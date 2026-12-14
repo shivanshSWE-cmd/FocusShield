@@ -7,6 +7,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.shivansh.focusshield.FocusShieldApp
+import com.shivansh.focusshield.domain.UsageStatsTracker
 import java.util.concurrent.TimeUnit
 
 class DailyReconcileWorker(
@@ -17,6 +18,15 @@ class DailyReconcileWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as? FocusShieldApp ?: return Result.failure()
         app.container.lockEngine.reconcileAlarms()
+
+        val monitored = app.container.database.monitoredAppDao()
+            .getMonitoredApps()
+            .map { it.packageName }
+            .toSet()
+        val usage = UsageStatsTracker.collectTodayUsage(app, monitored)
+        if (usage.hasUsagePermission) {
+            app.container.lockEngine.syncTodayScrollAndCheckAccountability(usage.totalScrollingMinutes)
+        }
         return Result.success()
     }
 

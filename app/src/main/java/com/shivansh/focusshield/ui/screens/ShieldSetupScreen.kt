@@ -5,12 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,27 +28,37 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,20 +72,23 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.shivansh.focusshield.ui.theme.DeepCharcoal
+import com.shivansh.focusshield.data.local.ScheduledWindowEntity
+import com.shivansh.focusshield.ui.theme.AlabasterText
+import com.shivansh.focusshield.ui.theme.CalmSageDim
+import com.shivansh.focusshield.ui.theme.CalmSageGreen
 import com.shivansh.focusshield.ui.theme.FocusShieldIcons
-import com.shivansh.focusshield.ui.theme.MutedSkyBlue
-import com.shivansh.focusshield.ui.theme.SoftSageDim
-import com.shivansh.focusshield.ui.theme.SoftSageGreen
+import com.shivansh.focusshield.ui.theme.MatteObsidian
+import com.shivansh.focusshield.ui.theme.MutedCoolGray
+import com.shivansh.focusshield.ui.theme.MutedSteelBlue
 import com.shivansh.focusshield.ui.theme.SubtleBorder
-import com.shivansh.focusshield.ui.theme.TextMuted
-import com.shivansh.focusshield.ui.theme.TextPrimary
-import com.shivansh.focusshield.ui.theme.TextSecondary
-import com.shivansh.focusshield.ui.theme.WarmCoral
-import com.shivansh.focusshield.ui.theme.WarmCoralDim
-import com.shivansh.focusshield.ui.theme.WarmSlate
+import com.shivansh.focusshield.ui.theme.SubtleMutedText
+import com.shivansh.focusshield.ui.theme.WarmSandAmber
+import com.shivansh.focusshield.ui.theme.WarmSandDim
+import com.shivansh.focusshield.ui.theme.WarmSlateElevated
+import com.shivansh.focusshield.ui.theme.WarmSlateSurface
 import com.shivansh.focusshield.ui.viewmodel.FocusShieldViewModel
 import com.shivansh.focusshield.ui.viewmodel.InstalledAppChoice
+import kotlin.math.roundToInt
 
 @Composable
 fun ShieldSetupScreen(viewModel: FocusShieldViewModel) {
@@ -81,12 +96,48 @@ fun ShieldSetupScreen(viewModel: FocusShieldViewModel) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val setup by viewModel.shieldSetupState.collectAsState()
     val health by viewModel.healthState.collectAsState()
+
     var showAllPermissions by remember { mutableStateOf(!health.allGranted) }
+    var editingAppCaps by remember { mutableStateOf<InstalledAppChoice?>(null) }
+    var showAddWindowDialog by remember { mutableStateOf(false) }
+
+    var partnerUserName by remember(setup.accountabilityUserName) { mutableStateOf(setup.accountabilityUserName) }
+    var partnerName by remember(setup.accountabilityPartnerName) { mutableStateOf(setup.accountabilityPartnerName) }
+    var partnerPhone by remember(setup.accountabilityPartnerPhone) { mutableStateOf(setup.accountabilityPartnerPhone) }
 
     val notifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) {
-        viewModel.refreshPermissions()
+    ) { viewModel.refreshPermissions() }
+
+    val smsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { viewModel.refreshPermissions() }
+
+    val pickContactLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+        runCatching {
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val name = cursor.getString(0).orEmpty()
+                    val num = cursor.getString(1).orEmpty()
+                    if (name.isNotBlank()) partnerName = name
+                    if (num.isNotBlank()) partnerPhone = num
+                    viewModel.saveAccountabilityConfig(
+                        enabled = setup.accountabilityEnabled,
+                        userName = partnerUserName,
+                        partnerName = partnerName,
+                        partnerPhone = partnerPhone,
+                        dailyScrollLimitMin = setup.accountabilityDailyScrollLimitMin
+                    )
+                }
+            }
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -102,30 +153,88 @@ fun ShieldSetupScreen(viewModel: FocusShieldViewModel) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(DeepCharcoal),
+            .background(MatteObsidian),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Text(
-                text = "Shield Setup",
+                text = "Shield Rules & Friction",
                 style = MaterialTheme.typography.headlineMedium,
-                color = TextPrimary
+                color = AlabasterText
             )
             Text(
-                text = "Phone calls are always allowed. Pick 1 non-scrolling utility app + monitored Reels/Shorts apps.",
+                text = "Detachment gates, scheduled windows, app caps, and Accountability Partner SMS alerts.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
+                color = MutedCoolGray
             )
         }
 
-        // One UI 9.0 Permission Health Check Card
+        // Anti-Hook Detector & Mindful Pause Friction Card
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                color = WarmSlate,
-                border = BorderStroke(1.dp, if (health.allGranted) SoftSageDim else WarmCoral)
+                color = WarmSlateSurface,
+                border = BorderStroke(1.dp, SubtleBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "ANTI-HOOK BEHAVIORAL FRICTION",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CalmSageGreen
+                    )
+                    RuleSwitchRow(
+                        title = "Short-Form Video Auto-Detector",
+                        subtitle = "Guards Instagram Reels, YouTube Shorts, TikTok & Spotlight (DMs & Watch stay open).",
+                        checked = setup.shortFormDetectorEnabled,
+                        onCheckedChange = viewModel::setShortFormDetectorEnabled
+                    )
+                    RuleSwitchRow(
+                        title = "Mindful Pause Gate (4s Hold)",
+                        subtitle = "Breathing circle gate on feed launch; rewards +15 XP on resist.",
+                        checked = setup.mindfulPauseEnabled,
+                        onCheckedChange = viewModel::setMindfulPauseEnabled
+                    )
+                    RuleSwitchRow(
+                        title = "Require 3 Recall Questions to Unlock",
+                        subtitle = "Standard sessions require answering 3 questions to abort early.",
+                        checked = setup.requireQuestionsToUnlockEarly,
+                        onCheckedChange = viewModel::setRequireQuestionsUnlock
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Continuous Scroll Lock Threshold: ${setup.continuousScrollThresholdSec}s",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = WarmSandAmber
+                        )
+                        Slider(
+                            value = setup.continuousScrollThresholdSec.toFloat(),
+                            onValueChange = { viewModel.setContinuousScrollThresholdSec(it.roundToInt()) },
+                            valueRange = 30f..300f,
+                            steps = 8,
+                            colors = SliderDefaults.colors(
+                                thumbColor = CalmSageGreen,
+                                activeTrackColor = CalmSageGreen,
+                                inactiveTrackColor = WarmSlateElevated
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // Scheduled Block Windows Card
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = WarmSlateSurface,
+                border = BorderStroke(1.dp, SubtleBorder)
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -138,23 +247,223 @@ fun ShieldSetupScreen(viewModel: FocusShieldViewModel) {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "One UI 9.0 Health Check (${health.readyCount}/6)",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TextPrimary
+                                text = "SCHEDULED BLOCK WINDOWS",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MutedSteelBlue
                             )
                             Text(
-                                text = if (health.allGranted) "All shields ready." else "Sideloaded APK? App Info > ⋮ > Allow restricted settings.",
+                                text = "Auto-lock distraction apps during sleep or deep study hours.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (health.allGranted) SoftSageGreen else MutedSkyBlue
+                                color = MutedCoolGray
+                            )
+                        }
+                        IconButton(onClick = { showAddWindowDialog = true }) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Add Block Window", tint = CalmSageGreen)
+                        }
+                    }
+
+                    setup.scheduledWindows.forEach { window ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MatteObsidian,
+                            border = BorderStroke(1.dp, if (window.isEnabled) CalmSageDim else SubtleBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(window.label, style = MaterialTheme.typography.titleMedium, color = AlabasterText)
+                                    Text(
+                                        text = "${window.formattedRange()}${if (window.strictBeastMode) " • Beast" else ""}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (window.isEnabled) CalmSageGreen else MutedCoolGray
+                                    )
+                                }
+                                IconButton(onClick = { viewModel.deleteScheduledWindow(window) }) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = SubtleMutedText, modifier = Modifier.size(18.dp))
+                                }
+                                Switch(
+                                    checked = window.isEnabled,
+                                    onCheckedChange = { viewModel.toggleScheduledWindow(window) },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = MatteObsidian, checkedTrackColor = CalmSageGreen)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Accountability Partner SMS Card (Local Zero-Backend)
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = WarmSlateSurface,
+                border = BorderStroke(1.dp, if (setup.accountabilityEnabled) WarmSandAmber else SubtleBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RuleSwitchRow(
+                        title = "Accountability Partner SMS",
+                        subtitle = "Notify a trusted friend or parent locally via SMS if you breach your daily scroll limit or end early.",
+                        checked = setup.accountabilityEnabled,
+                        onCheckedChange = { enabled ->
+                            viewModel.saveAccountabilityConfig(
+                                enabled = enabled,
+                                userName = partnerUserName,
+                                partnerName = partnerName,
+                                partnerPhone = partnerPhone,
+                                dailyScrollLimitMin = setup.accountabilityDailyScrollLimitMin
+                            )
+                            if (enabled && !health.smsGranted) {
+                                smsLauncher.launch(Manifest.permission.SEND_SMS)
+                            }
+                        }
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val pick = Intent(
+                                    Intent.ACTION_PICK,
+                                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+                                )
+                                pickContactLauncher.launch(pick)
+                            },
+                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, MutedSteelBlue)
+                        ) {
+                            Text("Pick from Contacts", color = MutedSteelBlue)
+                        }
+                        if (!health.smsGranted) {
+                            Button(
+                                onClick = { smsLauncher.launch(Manifest.permission.SEND_SMS) },
+                                colors = ButtonDefaults.buttonColors(containerColor = WarmSandAmber, contentColor = MatteObsidian)
+                            ) {
+                                Text("Grant SMS")
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = partnerUserName,
+                        onValueChange = { partnerUserName = it },
+                        label = { Text("Your Name (in alert)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = AlabasterText, unfocusedTextColor = AlabasterText)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = partnerName,
+                            onValueChange = { partnerName = it },
+                            label = { Text("Partner Name") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = AlabasterText, unfocusedTextColor = AlabasterText)
+                        )
+                        OutlinedTextField(
+                            value = partnerPhone,
+                            onValueChange = { partnerPhone = it },
+                            label = { Text("Phone Number") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.2f),
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = AlabasterText, unfocusedTextColor = AlabasterText)
+                        )
+                    }
+
+                    Text(
+                        text = "Daily Scroll Breach Threshold: ${setup.accountabilityDailyScrollLimitMin} min",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = WarmSandAmber
+                    )
+                    Slider(
+                        value = setup.accountabilityDailyScrollLimitMin.toFloat(),
+                        onValueChange = { mins ->
+                            viewModel.saveAccountabilityConfig(
+                                enabled = setup.accountabilityEnabled,
+                                userName = partnerUserName,
+                                partnerName = partnerName,
+                                partnerPhone = partnerPhone,
+                                dailyScrollLimitMin = mins.roundToInt()
+                            )
+                        },
+                        valueRange = 15f..120f,
+                        steps = 6,
+                        colors = SliderDefaults.colors(
+                            thumbColor = WarmSandAmber,
+                            activeTrackColor = WarmSandAmber,
+                            inactiveTrackColor = WarmSlateElevated
+                        )
+                    )
+
+                    Button(
+                        onClick = {
+                            viewModel.saveAccountabilityConfig(
+                                enabled = setup.accountabilityEnabled,
+                                userName = partnerUserName,
+                                partnerName = partnerName,
+                                partnerPhone = partnerPhone,
+                                dailyScrollLimitMin = setup.accountabilityDailyScrollLimitMin
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = CalmSageDim, contentColor = CalmSageGreen)
+                    ) {
+                        Text("Save Accountability Partner")
+                    }
+                }
+            }
+        }
+
+        // One UI 9.0 / Android 17 Health Check Card
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = WarmSlateSurface,
+                border = BorderStroke(1.dp, if (health.allGranted) CalmSageDim else WarmSandAmber)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "One UI 9.0 System Health (${health.readyCount}/6)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = AlabasterText
+                            )
+                            Text(
+                                text = if (health.allGranted) "All enforcement permissions active." else "APK sideload? App Info > ⋮ > Allow restricted settings.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (health.allGranted) CalmSageGreen else WarmSandAmber
                             )
                         }
                         OutlinedButton(onClick = { showAllPermissions = !showAllPermissions }) {
-                            Text(if (showAllPermissions) "Hide" else "Review", color = TextPrimary)
+                            Text(if (showAllPermissions) "Hide" else "Review", color = AlabasterText)
                         }
                     }
 
                     if (showAllPermissions) {
-                        PermissionRow("Accessibility Guard", health.accessibilityEnabled) {
+                        PermissionRow("Accessibility Anti-Hook Guard", health.accessibilityEnabled) {
                             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         }
                         PermissionRow("Display Over Other Apps", health.overlayGranted) {
@@ -162,7 +471,7 @@ fun ShieldSetupScreen(viewModel: FocusShieldViewModel) {
                                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                             )
                         }
-                        PermissionRow("Usage Access (Screen Time)", health.usageAccessGranted) {
+                        PermissionRow("Usage Access (App Caps & Screen Time)", health.usageAccessGranted) {
                             context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                         }
                         PermissionRow("Notifications", health.notificationsGranted) {
@@ -186,50 +495,35 @@ fun ShieldSetupScreen(viewModel: FocusShieldViewModel) {
                             onClick = { openAppInfo(context) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Open App Info (Restricted Settings & Battery)", color = MutedSkyBlue)
+                            Text("Open App Info (Battery & Restricted Settings)", color = MutedSteelBlue)
                         }
                     }
                 }
             }
         }
 
-        // Single Allowed Utility Summary + Early Unlock Toggle
+        // Single Allowed Utility App Summary + App List Header
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                color = WarmSlate,
+                color = WarmSlateSurface,
                 border = BorderStroke(1.dp, SubtleBorder)
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "1 ALLOWED UTILITY APP: ${setup.allowedSingleAppName.ifBlank { "None selected" }}",
+                        text = "1 ALLOWED STUDY APP: ${setup.allowedSingleAppName.ifBlank { "None selected" }}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = SoftSageGreen
+                        color = CalmSageGreen
                     )
                     Text(
-                        text = "Social, video, and browser apps are automatically disabled from selection so scrolling feeds can never be whitelisted.",
+                        text = "Phone calls always stay open. Tap any monitored app below to edit its Daily Minute & Open Caps; radio button picks your 1 non-scrolling utility app.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
+                        color = MutedCoolGray
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Require 3 Questions to Exit Lock", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                            Text("Uses starred Important Questions from Recall.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                        }
-                        Switch(
-                            checked = setup.requireQuestionsToUnlockEarly,
-                            onCheckedChange = viewModel::setRequireQuestionsUnlock,
-                            colors = SwitchDefaults.colors(checkedThumbColor = DeepCharcoal, checkedTrackColor = SoftSageGreen)
-                        )
-                    }
                 }
             }
         }
@@ -238,18 +532,18 @@ fun ShieldSetupScreen(viewModel: FocusShieldViewModel) {
             OutlinedTextField(
                 value = setup.searchQuery,
                 onValueChange = viewModel::updateSetupSearch,
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = TextSecondary) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MutedCoolGray) },
                 placeholder = { Text("Search installed apps") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MutedSkyBlue,
+                    focusedBorderColor = CalmSageGreen,
                     unfocusedBorderColor = SubtleBorder,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    focusedContainerColor = WarmSlate,
-                    unfocusedContainerColor = WarmSlate
+                    focusedTextColor = AlabasterText,
+                    unfocusedTextColor = AlabasterText,
+                    focusedContainerColor = WarmSlateSurface,
+                    unfocusedContainerColor = WarmSlateSurface
                 )
             )
         }
@@ -257,10 +551,12 @@ fun ShieldSetupScreen(viewModel: FocusShieldViewModel) {
         if (setup.isLoadingApps) {
             item {
                 Box(
-                    modifier = Modifier.fillMaxWidth().padding(28.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(28.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = SoftSageGreen)
+                    CircularProgressIndicator(color = CalmSageGreen)
                 }
             }
         } else {
@@ -268,10 +564,56 @@ fun ShieldSetupScreen(viewModel: FocusShieldViewModel) {
                 InstalledAppSetupRow(
                     item = item,
                     onPickSingleAllowed = { viewModel.selectSingleAllowedApp(item) },
-                    onToggleMonitor = { monitored -> viewModel.toggleMonitoredApp(item, monitored) }
+                    onToggleMonitor = { monitored -> viewModel.toggleMonitoredApp(item, monitored) },
+                    onEditCaps = { editingAppCaps = item }
                 )
             }
         }
+    }
+
+    editingAppCaps?.let { target ->
+        AppCapsDialog(
+            appChoice = target,
+            onDismiss = { editingAppCaps = null },
+            onSave = { minCap, openCap ->
+                viewModel.updateAppCaps(target.packageName, target.appName, minCap, openCap)
+                editingAppCaps = null
+            }
+        )
+    }
+
+    if (showAddWindowDialog) {
+        AddScheduledWindowDialog(
+            onDismiss = { showAddWindowDialog = false },
+            onSave = { label, sh, sm, eh, em, strict ->
+                viewModel.saveScheduledWindow(label, sh, sm, eh, em, strict)
+                showAddWindowDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun RuleSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = AlabasterText)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MutedCoolGray)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = MatteObsidian, checkedTrackColor = CalmSageGreen)
+        )
     }
 }
 
@@ -294,16 +636,16 @@ private fun PermissionRow(
             Icon(
                 imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
                 contentDescription = null,
-                tint = if (granted) SoftSageGreen else WarmCoral,
+                tint = if (granted) CalmSageGreen else WarmSandAmber,
                 modifier = Modifier.size(16.dp)
             )
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = AlabasterText)
         }
         Button(
             onClick = onAction,
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (granted) SoftSageDim else SoftSageGreen,
-                contentColor = if (granted) SoftSageGreen else DeepCharcoal
+                containerColor = if (granted) CalmSageDim else CalmSageGreen,
+                contentColor = if (granted) CalmSageGreen else MatteObsidian
             ),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
         ) {
@@ -316,13 +658,16 @@ private fun PermissionRow(
 private fun InstalledAppSetupRow(
     item: InstalledAppChoice,
     onPickSingleAllowed: () -> Unit,
-    onToggleMonitor: (Boolean) -> Unit
+    onToggleMonitor: (Boolean) -> Unit,
+    onEditCaps: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onEditCaps() },
         shape = RoundedCornerShape(14.dp),
-        color = WarmSlate,
-        border = BorderStroke(1.dp, if (item.isSelectedSingleApp) SoftSageGreen else SubtleBorder)
+        color = WarmSlateSurface,
+        border = BorderStroke(1.dp, if (item.isSelectedSingleApp) CalmSageGreen else SubtleBorder)
     ) {
         Row(
             modifier = Modifier
@@ -340,7 +685,7 @@ private fun InstalledAppSetupRow(
                 Icon(
                     imageVector = FocusShieldIcons.AndroidApp,
                     contentDescription = null,
-                    tint = MutedSkyBlue,
+                    tint = MutedSteelBlue,
                     modifier = Modifier.size(34.dp)
                 )
             }
@@ -349,50 +694,186 @@ private fun InstalledAppSetupRow(
                 Text(
                     text = item.appName,
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
+                    color = AlabasterText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (item.isScrollingApp) {
-                        "Scrolling app • cannot whitelist"
-                    } else if (item.isSelectedSingleApp) {
-                        "Selected as your 1 allowed app"
-                    } else {
-                        "Utility app • eligible for whitelist"
+                    text = when {
+                        item.isMonitoredForScrolling -> {
+                            val minCap = if (item.dailyMinuteCap > 0) "${item.dailyMinuteCap}m/d" else "∞m"
+                            val openCap = if (item.dailyOpenCap > 0) "${item.opensToday}/${item.dailyOpenCap} opens" else "∞ opens"
+                            "Guarded • $minCap • $openCap (tap to edit)"
+                        }
+                        item.isScrollingApp -> "Scrolling app • cannot whitelist"
+                        item.isSelectedSingleApp -> "Selected as your 1 allowed utility app"
+                        else -> "Utility app • eligible for whitelist"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = when {
-                        item.isSelectedSingleApp -> SoftSageGreen
-                        item.isScrollingApp -> TextMuted
-                        else -> TextSecondary
+                        item.isSelectedSingleApp -> CalmSageGreen
+                        item.isMonitoredForScrolling -> WarmSandAmber
+                        item.isScrollingApp -> SubtleMutedText
+                        else -> MutedCoolGray
                     }
                 )
             }
 
-            // Radio button for 1 Allowed Utility App (disabled for scrolling apps)
             RadioButton(
                 selected = item.isSelectedSingleApp,
                 onClick = onPickSingleAllowed,
                 enabled = !item.isScrollingApp,
                 colors = RadioButtonDefaults.colors(
-                    selectedColor = SoftSageGreen,
-                    unselectedColor = TextSecondary,
-                    disabledUnselectedColor = WarmCoralDim
+                    selectedColor = CalmSageGreen,
+                    unselectedColor = MutedCoolGray,
+                    disabledUnselectedColor = WarmSlateElevated
                 )
             )
 
-            // Switch to monitor Reels/Shorts/Doomscrolling
             Switch(
                 checked = item.isMonitoredForScrolling,
                 onCheckedChange = onToggleMonitor,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = DeepCharcoal,
-                    checkedTrackColor = WarmCoral
+                    checkedThumbColor = MatteObsidian,
+                    checkedTrackColor = WarmSandAmber
                 )
             )
         }
     }
+}
+
+@Composable
+private fun AppCapsDialog(
+    appChoice: InstalledAppChoice,
+    onDismiss: () -> Unit,
+    onSave: (minuteCap: Int, openCap: Int) -> Unit
+) {
+    var minuteCap by remember { mutableIntStateOf(appChoice.dailyMinuteCap) }
+    var openCap by remember { mutableIntStateOf(appChoice.dailyOpenCap) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = WarmSlateSurface,
+        title = { Text("Caps for ${appChoice.appName}", color = AlabasterText) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (minuteCap == 0) "Daily Minute Cap: Unlimited" else "Daily Minute Cap: ${minuteCap}m/day",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = WarmSandAmber
+                )
+                Slider(
+                    value = minuteCap.toFloat(),
+                    onValueChange = { minuteCap = it.roundToInt() },
+                    valueRange = 0f..120f,
+                    colors = SliderDefaults.colors(thumbColor = WarmSandAmber, activeTrackColor = WarmSandAmber)
+                )
+
+                Text(
+                    text = if (openCap == 0) "Daily Open Cap: Unlimited" else "Daily Open Cap: $openCap opens/day",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CalmSageGreen
+                )
+                Slider(
+                    value = openCap.toFloat(),
+                    onValueChange = { openCap = it.roundToInt() },
+                    valueRange = 0f..20f,
+                    colors = SliderDefaults.colors(thumbColor = CalmSageGreen, activeTrackColor = CalmSageGreen)
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(minuteCap, openCap) },
+                colors = ButtonDefaults.buttonColors(containerColor = CalmSageGreen, contentColor = MatteObsidian)
+            ) {
+                Text("Save Caps", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = MutedCoolGray) }
+        }
+    )
+}
+
+@Composable
+private fun AddScheduledWindowDialog(
+    onDismiss: () -> Unit,
+    onSave: (label: String, sh: Int, sm: Int, eh: Int, em: Int, strictBeastMode: Boolean) -> Unit
+) {
+    var label by remember { mutableStateOf("Deep Study Block") }
+    var startHour by remember { mutableIntStateOf(23) }
+    var startMin by remember { mutableIntStateOf(0) }
+    var endHour by remember { mutableIntStateOf(6) }
+    var endMin by remember { mutableIntStateOf(30) }
+    var strictBeast by remember { mutableStateOf(true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = WarmSlateSurface,
+        title = { Text("Add Scheduled Lock Window", color = AlabasterText) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("Window Name") },
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = AlabasterText, unfocusedTextColor = AlabasterText)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Start: ${ScheduledWindowEntity.formatMin(startHour * 60 + startMin)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CalmSageGreen
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { startHour = (startHour + 1) % 24 }) { Text("+1h") }
+                        OutlinedButton(onClick = { startMin = (startMin + 15) % 60 }) { Text("+15m") }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "End: ${ScheduledWindowEntity.formatMin(endHour * 60 + endMin)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = WarmSandAmber
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { endHour = (endHour + 1) % 24 }) { Text("+1h") }
+                        OutlinedButton(onClick = { endMin = (endMin + 15) % 60 }) { Text("+15m") }
+                    }
+                }
+                FilterChip(
+                    selected = strictBeast,
+                    onClick = { strictBeast = !strictBeast },
+                    label = { Text("Enforce Beast Mode during window") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = WarmSandDim,
+                        selectedLabelColor = WarmSandAmber
+                    )
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(label, startHour, startMin, endHour, endMin, strictBeast) },
+                enabled = label.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = CalmSageGreen, contentColor = MatteObsidian)
+            ) {
+                Text("Save", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = MutedCoolGray) }
+        }
+    )
 }
 
 private fun openAppInfo(context: Context) {

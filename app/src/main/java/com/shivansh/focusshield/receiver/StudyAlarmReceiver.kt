@@ -37,6 +37,9 @@ class StudyAlarmReceiver : BroadcastReceiver() {
                             .map { it.packageName }
                             .toSet()
                         val usage = UsageStatsTracker.collectTodayUsage(context, monitored)
+                        if (usage.hasUsagePermission) {
+                            app.container.lockEngine.syncTodayScrollAndCheckAccountability(usage.totalScrollingMinutes)
+                        }
                         val verdict = app.container.lockEngine.computeTodayVerdict(usage.totalScrollingMinutes)
                         val body = if (usage.hasUsagePermission) {
                             "${verdict.subtitle} Total screen time: ${

@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.shivansh.focusshield.FocusShieldApp
 import com.shivansh.focusshield.MainActivity
@@ -20,6 +21,7 @@ import com.shivansh.focusshield.data.local.ImportantQuestionEntity
 import com.shivansh.focusshield.service.FocusLockForegroundService
 import com.shivansh.focusshield.ui.theme.FocusShieldTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class LockOverlayActivity : ComponentActivity() {
 
@@ -32,7 +34,7 @@ class LockOverlayActivity : ComponentActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    // Blocked while 12-minute lock is active
+                    // Blocked while lock / Present Session is active
                 }
             }
         )
@@ -42,6 +44,7 @@ class LockOverlayActivity : ComponentActivity() {
                 val prefs by app.container.lockEngine.preferencesFlow.collectAsState(initial = null)
                 var challengeQuestions by remember { mutableStateOf<List<ImportantQuestionEntity>>(emptyList()) }
                 var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                val scope = rememberCoroutineScope()
 
                 LaunchedEffect(Unit) {
                     challengeQuestions = app.container.database.importantQuestionDao().getChallengeQuestions(6)
@@ -62,11 +65,24 @@ class LockOverlayActivity : ComponentActivity() {
                 }
 
                 if (current != null && remaining > 0L) {
+                    val stage = when {
+                        current.focusXpTotal >= 1400 -> 4
+                        current.focusXpTotal >= 700 -> 3
+                        current.focusXpTotal >= 300 -> 2
+                        current.focusXpTotal >= 100 || current.streakDays >= 1 -> 1
+                        else -> 0
+                    }
+
                     LockOverlayContent(
                         remainingMillis = remaining,
                         plannedDurationSec = current.plannedDurationSec,
                         activeTaskTitle = current.activeTaskTitle,
                         triggerSource = current.activeTriggerSource,
+                        beastMode = current.activeBeastMode,
+                        treeHealth = current.treeHealth,
+                        streakDays = current.streakDays,
+                        focusXpTotal = current.focusXpTotal,
+                        growthStage = stage,
                         allowedAppName = current.allowedSingleAppName,
                         requireQuestionsUnlock = current.requireQuestionsToUnlockEarly,
                         challengeQuestions = challengeQuestions,
@@ -94,6 +110,15 @@ class LockOverlayActivity : ComponentActivity() {
                         onEmergencyUnlock = {
                             FocusLockForegroundService.emergencyUnlock(this@LockOverlayActivity)
                             finish()
+                        },
+                        onRecallMastered = {
+                            scope.launch {
+                                app.container.preferencesManager.addFocusXpAndStreak(
+                                    xpDelta = 5,
+                                    healthDelta = 2,
+                                    countsForStreak = false
+                                )
+                            }
                         }
                     )
                 }

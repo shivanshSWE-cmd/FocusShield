@@ -1,16 +1,20 @@
-# FocusShield — Calm Study Focus & Smart Anti-Doomscroll (v3.1)
+# FocusShield — Behavioral Detachment & Calm Focus Sanctuary (v4.0)
 
-FocusShield is an eye-comfort, offline-first Android study companion and smart Reels/Shorts doomscroll guard for **Samsung Galaxy (One UI 9.0 / Android 17)**.
+FocusShield is a low-arousal, eye-comfort Android focus sanctuary and Anti-Hook doomscroll blocker for **Samsung Galaxy (One UI 9.0 / Android 17)**.
 
 ## Download & Update from GitHub Releases
 1. On your phone, open **https://github.com/shivanshSWE-cmd/FocusShield/releases/latest**
-2. Download **`FocusShield-v3.1.0.apk`** and tap to install.
+2. Download **`FocusShield-v4.0.0.apk`** and tap to install.
 
 ---
 
-## What's New in v3.1
-- **Live BrainPill-Style Reels/Shorts Counter:** Displays a crisp, non-touchable floating counter pill (`X/8 Reels • Ys (Z today)`) while watching YouTube Shorts or Instagram Reels, plus persistent daily Reels/Shorts counts in **Home** and **Day Report** (resets automatically at midnight).
-- **Daily-Growing Cute Potted Plant ("Sprout"):** Redesigned **Sprout** as a cute potted plant that visibly grows across 4 stages (`Tiny Seedling` -> `Young Sprout` -> `Leafy Plant` -> `Blooming Plant`) as you log daily study minutes and streaks.
+## What's New in v4.0 (Behavioral Detachment Overhaul)
+- **Psychological Eye-Comfort Palette:** Deep Matte Obsidian (`#111315`), Warm Slate (`#191C20`), Calm Sage Green (`#7FB069`), Warm Sand Amber (`#D4A373`), and Warm Alabaster text (`#ECE8E1`) — zero harsh red badges.
+- **Anti-Hook Mindful Pause Gate:** Intercepts short-form feeds (Reels, Shorts, TikTok, Spotlight) with a translucent 4s inhale/exhale breathing circle, rewards **+15 XP** for returning to focus, or requires a continuous **4-second haptic press-and-hold** to proceed.
+- **5-Stage Evolving Tree Companion & Health:** Grows across 5 stages (*Seed & Sprout → Young Sapling → Rooted Tree → Flourishing Canopy → Blossom Elder Tree*) with Focus XP tiers (*Novice → Deep Worker → Monk Mode → Flow Master*), fireflies, blossoms, and tree health reactivity.
+- **Present Sessions & Beast Mode:** Launch 12m/15m/25m/45m/60m sessions; **Beast Mode** disables early exit and locks Settings/Accessibility revocation until `00:00`.
+- **Daily App Caps, Scheduled Windows & Accountability SMS:** Configure daily minute + open caps per distraction app, recurring block windows (e.g., *Sleep Sanctuary 11 PM–6:30 AM*), and opt-in local SMS alerts via `SmsManager`.
+- **3-Tab Minimalist UI:** **Sanctuary**, **Shield**, and **Recall & Insights** (spaced-repetition cards, 7-day stacked Study vs. Scroll chart, 24-hour urge heatmap, and JOMO recaps).
 
 ## Core Design & Features (v3.0+)
 - **Eye-Comfort Warm OLED Palette:** Deep Charcoal (`#121417`), Warm Slate (`#1B1F24`), Soft Sage Green (`#6BCB77`), Muted Sky Blue (`#64B5F6`), and Warm Coral (`#E57373`).

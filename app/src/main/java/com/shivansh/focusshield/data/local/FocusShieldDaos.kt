@@ -37,7 +37,7 @@ interface StudyTaskDao {
 
 @Dao
 interface ImportantQuestionDao {
-    @Query("SELECT * FROM important_questions ORDER BY isStarred DESC, id DESC")
+    @Query("SELECT * FROM important_questions ORDER BY isStarred DESC, nextReviewEpochMillis ASC, id DESC")
     fun observeAllQuestions(): Flow<List<ImportantQuestionEntity>>
 
     @Query("SELECT * FROM important_questions ORDER BY isStarred DESC, RANDOM() LIMIT :limit")
@@ -81,7 +81,8 @@ interface FocusSessionDao {
         UPDATE focus_sessions
         SET actualDurationSec = :actualDurationSec,
             endTimeEpochMillis = :endTimeEpochMillis,
-            status = :status
+            status = :status,
+            xpEarned = :xpEarned
         WHERE id = :sessionId
         """
     )
@@ -89,7 +90,8 @@ interface FocusSessionDao {
         sessionId: Long,
         actualDurationSec: Int,
         endTimeEpochMillis: Long,
-        status: String
+        status: String,
+        xpEarned: Int = 0
     )
 
     @Query("UPDATE focus_sessions SET blockedAttemptsCount = blockedAttemptsCount + 1 WHERE id = :sessionId")
@@ -104,6 +106,9 @@ interface MonitoredAppDao {
     @Query("SELECT * FROM monitored_apps WHERE isMonitored = 1")
     suspend fun getMonitoredApps(): List<MonitoredAppEntity>
 
+    @Query("SELECT * FROM monitored_apps WHERE packageName = :packageName LIMIT 1")
+    suspend fun getAppByPackage(packageName: String): MonitoredAppEntity?
+
     @Query("SELECT * FROM monitored_apps")
     suspend fun getAllApps(): List<MonitoredAppEntity>
 
@@ -112,4 +117,37 @@ interface MonitoredAppDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertApps(apps: List<MonitoredAppEntity>)
+}
+
+@Dao
+interface ScheduledWindowDao {
+    @Query("SELECT * FROM scheduled_windows ORDER BY startMinutesOfDay ASC, id ASC")
+    fun observeAllWindows(): Flow<List<ScheduledWindowEntity>>
+
+    @Query("SELECT * FROM scheduled_windows WHERE isEnabled = 1")
+    suspend fun getEnabledWindows(): List<ScheduledWindowEntity>
+
+    @Query("SELECT * FROM scheduled_windows")
+    suspend fun getAllWindows(): List<ScheduledWindowEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWindow(window: ScheduledWindowEntity): Long
+
+    @Delete
+    suspend fun deleteWindow(window: ScheduledWindowEntity)
+}
+
+@Dao
+interface DailyStatDao {
+    @Query("SELECT * FROM daily_stats WHERE dayEpochKey >= :fromDayKey ORDER BY dayEpochKey ASC")
+    fun observeStatsSince(fromDayKey: Long): Flow<List<DailyStatEntity>>
+
+    @Query("SELECT * FROM daily_stats WHERE dayEpochKey = :dayKey LIMIT 1")
+    suspend fun getStatForDay(dayKey: Long): DailyStatEntity?
+
+    @Query("SELECT * FROM daily_stats WHERE dayEpochKey >= :fromDayKey ORDER BY dayEpochKey ASC")
+    suspend fun getStatsSince(fromDayKey: Long): List<DailyStatEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertStat(stat: DailyStatEntity)
 }

@@ -31,17 +31,17 @@ import com.shivansh.focusshield.ui.screens.LockOverlayContent
 import com.shivansh.focusshield.ui.theme.FocusShieldTheme
 
 /**
- * Manages the WindowManager overlay in two modes:
- * 1. FULL_LOCK: Calm charcoal lock screen with Sprout mascot, MM:SS timer, single allowed
- *    utility launch button, and optional 3 Important Questions early-unlock challenge.
- * 2. CORNER_PILL: Tiny non-intrusive top-corner MM:SS pill shown only while inside the user's
- *    1 allowed utility app.
+ * Manages WindowManager overlays in two modes:
+ * 1. FULL_LOCK: Matte Obsidian lock screen with Evolving Tree companion, tabular MM:SS timer,
+ *    Beast Mode badge, quick Recall mini-card, 1 Allowed Utility dock, and Phone Call exemption.
+ * 2. CORNER_PILL: Non-intrusive top-corner MM:SS pill while inside the 1 allowed utility app.
  */
 class OverlayWindowManager(
     private val context: Context,
     private val onReturnToFocusShield: () -> Unit,
     private val onOpenAllowedApp: () -> Unit,
-    private val onEmergencyUnlock: () -> Unit
+    private val onEmergencyUnlock: () -> Unit,
+    private val onRecallMastered: () -> Unit
 ) : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
 
     enum class Mode { NONE, FULL_LOCK, CORNER_PILL }
@@ -63,6 +63,11 @@ class OverlayWindowManager(
     private var plannedDurationSecState by mutableIntStateOf(720)
     private var activeTaskTitleState by mutableStateOf("")
     private var triggerSourceState by mutableStateOf("")
+    private var beastModeState by mutableStateOf(false)
+    private var treeHealthState by mutableIntStateOf(85)
+    private var streakDaysState by mutableIntStateOf(0)
+    private var focusXpTotalState by mutableIntStateOf(0)
+    private var growthStageState by mutableIntStateOf(0)
     private var allowedAppNameState by mutableStateOf("")
     private var requireQuestionsUnlockState by mutableStateOf(true)
     private var challengeQuestionsState by mutableStateOf<List<ImportantQuestionEntity>>(emptyList())
@@ -74,6 +79,11 @@ class OverlayWindowManager(
         plannedDurationSec: Int,
         activeTaskTitle: String,
         triggerSource: String,
+        beastMode: Boolean,
+        treeHealth: Int,
+        streakDays: Int,
+        focusXpTotal: Int,
+        growthStage: Int,
         allowedAppName: String,
         requireQuestionsUnlock: Boolean,
         challengeQuestions: List<ImportantQuestionEntity>
@@ -82,6 +92,11 @@ class OverlayWindowManager(
         plannedDurationSecState = plannedDurationSec
         activeTaskTitleState = activeTaskTitle
         triggerSourceState = triggerSource
+        beastModeState = beastMode
+        treeHealthState = treeHealth
+        streakDaysState = streakDays
+        focusXpTotalState = focusXpTotal
+        growthStageState = growthStage
         allowedAppNameState = allowedAppName
         requireQuestionsUnlockState = requireQuestionsUnlock
         challengeQuestionsState = challengeQuestions
@@ -117,12 +132,18 @@ class OverlayWindowManager(
                         plannedDurationSec = plannedDurationSecState,
                         activeTaskTitle = activeTaskTitleState,
                         triggerSource = triggerSourceState,
+                        beastMode = beastModeState,
+                        treeHealth = treeHealthState,
+                        streakDays = streakDaysState,
+                        focusXpTotal = focusXpTotalState,
+                        growthStage = growthStageState,
                         allowedAppName = allowedAppNameState,
                         requireQuestionsUnlock = requireQuestionsUnlockState,
                         challengeQuestions = challengeQuestionsState,
                         onReturnToFocusShield = onReturnToFocusShield,
                         onOpenAllowedApp = onOpenAllowedApp,
-                        onEmergencyUnlock = onEmergencyUnlock
+                        onEmergencyUnlock = onEmergencyUnlock,
+                        onRecallMastered = onRecallMastered
                     )
                 }
             }

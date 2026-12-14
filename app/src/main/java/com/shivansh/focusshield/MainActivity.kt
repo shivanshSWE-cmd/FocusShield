@@ -19,6 +19,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -31,18 +34,17 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.shivansh.focusshield.alarm.NotificationHelper
 import com.shivansh.focusshield.service.ScrollGuardAccessibilityService
-import com.shivansh.focusshield.ui.screens.DayReportScreen
 import com.shivansh.focusshield.ui.screens.HomeScreen
-import com.shivansh.focusshield.ui.screens.RecallScreen
+import com.shivansh.focusshield.ui.screens.RecallAndInsightsScreen
 import com.shivansh.focusshield.ui.screens.ShieldSetupScreen
-import com.shivansh.focusshield.ui.theme.DeepCharcoal
+import com.shivansh.focusshield.ui.theme.AlabasterText
+import com.shivansh.focusshield.ui.theme.CalmSageDim
+import com.shivansh.focusshield.ui.theme.CalmSageGreen
 import com.shivansh.focusshield.ui.theme.FocusShieldIcons
 import com.shivansh.focusshield.ui.theme.FocusShieldTheme
-import com.shivansh.focusshield.ui.theme.SoftSageDim
-import com.shivansh.focusshield.ui.theme.SoftSageGreen
-import com.shivansh.focusshield.ui.theme.TextPrimary
-import com.shivansh.focusshield.ui.theme.TextSecondary
-import com.shivansh.focusshield.ui.theme.WarmSlate
+import com.shivansh.focusshield.ui.theme.MatteObsidian
+import com.shivansh.focusshield.ui.theme.MutedCoolGray
+import com.shivansh.focusshield.ui.theme.WarmSlateSurface
 import com.shivansh.focusshield.ui.viewmodel.FocusShieldViewModel
 import kotlinx.coroutines.runBlocking
 
@@ -51,10 +53,9 @@ sealed class FocusTab(
     val label: String,
     val icon: ImageVector
 ) {
-    data object Home : FocusTab("home", "Home", FocusShieldIcons.SproutLeaf)
-    data object Recall : FocusTab("recall", "Recall", FocusShieldIcons.RecallBook)
-    data object DayReport : FocusTab("report", "Day Report", FocusShieldIcons.DayReport)
-    data object ShieldSetup : FocusTab("setup", "Shield Setup", FocusShieldIcons.ShieldSetup)
+    data object Sanctuary : FocusTab("sanctuary", "Sanctuary", FocusShieldIcons.SproutLeaf)
+    data object Shield : FocusTab("shield", "Shield", FocusShieldIcons.ShieldSetup)
+    data object RecallInsights : FocusTab("recall", "Recall & Insights", FocusShieldIcons.RecallBook)
 }
 
 class MainActivity : ComponentActivity() {
@@ -66,12 +67,12 @@ class MainActivity : ComponentActivity() {
         val app = application as FocusShieldApp
         val requestedTab = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_TAB)
         val initialTab = when {
-            requestedTab == "report" -> FocusTab.DayReport.route
+            requestedTab == "report" || requestedTab == "insights" -> FocusTab.RecallInsights.route
             runBlocking {
                 val prefs = app.container.lockEngine.getSnapshot()
                 !prefs.onboardingDismissed && !ScrollGuardAccessibilityService.isServiceEnabled(this@MainActivity)
-            } -> FocusTab.ShieldSetup.route
-            else -> FocusTab.Home.route
+            } -> FocusTab.Shield.route
+            else -> FocusTab.Sanctuary.route
         }
 
         setContent {
@@ -98,21 +99,25 @@ fun FocusShieldAppShell(
     val currentDest = backStackEntry?.destination
     val viewModel: FocusShieldViewModel = viewModel(factory = FocusShieldViewModel.Factory)
 
+    var insightsSubTab by remember {
+        mutableIntStateOf(if (requestedTab == "report" || requestedTab == "insights") 1 else 0)
+    }
+
     LaunchedEffect(requestedTab) {
-        if (requestedTab == "report") {
-            navController.navigate(FocusTab.DayReport.route) { launchSingleTop = true }
+        if (requestedTab == "report" || requestedTab == "insights") {
+            insightsSubTab = 1
+            navController.navigate(FocusTab.RecallInsights.route) { launchSingleTop = true }
         }
     }
 
     val tabs = listOf(
-        FocusTab.Home,
-        FocusTab.Recall,
-        FocusTab.DayReport,
-        FocusTab.ShieldSetup
+        FocusTab.Sanctuary,
+        FocusTab.Shield,
+        FocusTab.RecallInsights
     )
 
     Scaffold(
-        containerColor = DeepCharcoal,
+        containerColor = MatteObsidian,
         topBar = {
             TopAppBar(
                 title = {
@@ -120,17 +125,17 @@ fun FocusShieldAppShell(
                         text = "FocusShield",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
+                        color = AlabasterText
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = DeepCharcoal,
-                    titleContentColor = TextPrimary
+                    containerColor = MatteObsidian,
+                    titleContentColor = AlabasterText
                 )
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = WarmSlate) {
+            NavigationBar(containerColor = WarmSlateSurface) {
                 tabs.forEach { tab ->
                     val selected = currentDest?.hierarchy?.any { it.route == tab.route } == true
                     NavigationBarItem(
@@ -147,11 +152,11 @@ fun FocusShieldAppShell(
                         icon = { Icon(imageVector = tab.icon, contentDescription = tab.label) },
                         label = { Text(tab.label) },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = SoftSageGreen,
-                            selectedTextColor = SoftSageGreen,
-                            indicatorColor = SoftSageDim,
-                            unselectedIconColor = TextSecondary,
-                            unselectedTextColor = TextSecondary
+                            selectedIconColor = CalmSageGreen,
+                            selectedTextColor = CalmSageGreen,
+                            indicatorColor = CalmSageDim,
+                            unselectedIconColor = MutedCoolGray,
+                            unselectedTextColor = MutedCoolGray
                         )
                     )
                 }
@@ -163,22 +168,30 @@ fun FocusShieldAppShell(
             startDestination = initialRoute,
             modifier = Modifier.padding(innerPadding)
         ) {
-            composable(FocusTab.Home.route) {
+            composable(FocusTab.Sanctuary.route) {
                 HomeScreen(
                     viewModel = viewModel,
                     onGoToSetup = {
-                        navController.navigate(FocusTab.ShieldSetup.route) { launchSingleTop = true }
+                        navController.navigate(FocusTab.Shield.route) { launchSingleTop = true }
+                    },
+                    onGoToInsights = {
+                        insightsSubTab = 1
+                        navController.navigate(FocusTab.RecallInsights.route) { launchSingleTop = true }
+                    },
+                    onGoToRecall = {
+                        insightsSubTab = 0
+                        navController.navigate(FocusTab.RecallInsights.route) { launchSingleTop = true }
                     }
                 )
             }
-            composable(FocusTab.Recall.route) {
-                RecallScreen(viewModel = viewModel)
-            }
-            composable(FocusTab.DayReport.route) {
-                DayReportScreen(viewModel = viewModel)
-            }
-            composable(FocusTab.ShieldSetup.route) {
+            composable(FocusTab.Shield.route) {
                 ShieldSetupScreen(viewModel = viewModel)
+            }
+            composable(FocusTab.RecallInsights.route) {
+                RecallAndInsightsScreen(
+                    viewModel = viewModel,
+                    initialSubTab = insightsSubTab
+                )
             }
         }
     }

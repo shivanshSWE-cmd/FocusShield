@@ -18,14 +18,17 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.shivansh.focusshield.FocusShieldApp
+import com.shivansh.focusshield.data.local.DailyStatEntity
 import com.shivansh.focusshield.data.local.FocusSessionEntity
-import com.shivansh.focusshield.data.local.FocusShieldPreferences
 import com.shivansh.focusshield.data.local.ImportantQuestionEntity
 import com.shivansh.focusshield.data.local.MonitoredAppEntity
+import com.shivansh.focusshield.data.local.ScheduledWindowEntity
 import com.shivansh.focusshield.data.local.StudyTaskEntity
+import com.shivansh.focusshield.domain.AccountabilitySmsHelper
 import com.shivansh.focusshield.domain.CallAndAppWhitelistPolicy
 import com.shivansh.focusshield.domain.DailyUsageSummary
 import com.shivansh.focusshield.domain.DayVerdict
+import com.shivansh.focusshield.domain.MorningRecap
 import com.shivansh.focusshield.domain.PlantGrowthStatus
 import com.shivansh.focusshield.domain.UsageStatsTracker
 import com.shivansh.focusshield.service.FocusLockForegroundService
@@ -49,11 +52,18 @@ import java.util.concurrent.TimeUnit
 
 data class HomeUiState(
     val isLockActive: Boolean = false,
+    val activeBeastMode: Boolean = false,
+    val beastModeSelected: Boolean = false,
     val remainingMillis: Long = 0L,
     val lockProgress: Float = 0f,
+    val focusVsScrollRatio: Float = 1f,
     val sproutMood: SproutMood = SproutMood.IDLE,
-    val plantGrowth: PlantGrowthStatus = PlantGrowthStatus(0, "Tiny Seedling", 0, 0),
+    val plantGrowth: PlantGrowthStatus = PlantGrowthStatus(0, "Seed & Sprout", 0, 0, 0, "Novice", 85),
     val reelsTodayCount: Int = 0,
+    val urgesResistedToday: Int = 0,
+    val todayScrollMinutes: Int = 0,
+    val quickRecallQuestion: ImportantQuestionEntity? = null,
+    val morningRecap: MorningRecap? = null,
     val tasks: List<StudyTaskEntity> = emptyList(),
     val allowedSingleAppName: String = "",
     val isShieldHealthy: Boolean = false
@@ -66,9 +76,11 @@ data class RecallUiState(
 )
 
 data class DayReportUiState(
-    val verdict: DayVerdict = DayVerdict("Quiet Day", "Start a calm 12m lock to grow Sprout.", "Resting Calmly", 0, 0, 0),
-    val plantGrowth: PlantGrowthStatus = PlantGrowthStatus(0, "Tiny Seedling", 0, 0),
+    val verdict: DayVerdict = DayVerdict("Clean Slate — 0m Reclaimed", "Start a calm session to grow your tree.", "Resting Quietly", 0, 0, 0, 0, 85),
+    val plantGrowth: PlantGrowthStatus = PlantGrowthStatus(0, "Seed & Sprout", 0, 0, 0, "Novice", 85),
     val usageSummary: DailyUsageSummary = DailyUsageSummary(false, 0, 0, emptyList()),
+    val weeklyStats: List<DailyStatEntity> = emptyList(),
+    val todayHourlyUrges: List<Int> = List(24) { 0 },
     val recentSessions: List<FocusSessionEntity> = emptyList(),
     val sproutMood: SproutMood = SproutMood.IDLE
 )
@@ -79,6 +91,9 @@ data class InstalledAppChoice(
     val isScrollingApp: Boolean,
     val isSelectedSingleApp: Boolean,
     val isMonitoredForScrolling: Boolean,
+    val dailyMinuteCap: Int,
+    val dailyOpenCap: Int,
+    val opensToday: Int,
     val iconBitmap: Bitmap?
 )
 
@@ -88,6 +103,15 @@ data class ShieldSetupUiState(
     val allowedSingleAppPackage: String = "",
     val allowedSingleAppName: String = "",
     val requireQuestionsToUnlockEarly: Boolean = true,
+    val shortFormDetectorEnabled: Boolean = true,
+    val mindfulPauseEnabled: Boolean = true,
+    val continuousScrollThresholdSec: Int = 90,
+    val scheduledWindows: List<ScheduledWindowEntity> = emptyList(),
+    val accountabilityEnabled: Boolean = false,
+    val accountabilityUserName: String = "User",
+    val accountabilityPartnerName: String = "",
+    val accountabilityPartnerPhone: String = "",
+    val accountabilityDailyScrollLimitMin: Int = 45,
     val isLoadingApps: Boolean = true
 )
 
@@ -97,7 +121,8 @@ data class PermissionHealthState(
     val usageAccessGranted: Boolean = false,
     val notificationsGranted: Boolean = false,
     val exactAlarmsGranted: Boolean = false,
-    val batteryUnrestricted: Boolean = false
+    val batteryUnrestricted: Boolean = false,
+    val smsGranted: Boolean = false
 ) {
     val readyCount: Int
         get() = listOf(
@@ -124,6 +149,7 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
     private val installedAppsFlow = MutableStateFlow<List<InstalledAppMeta>>(emptyList())
     private val loadingAppsFlow = MutableStateFlow(true)
     private val usageRefreshTick = MutableStateFlow(0)
+    private val morningRecapFlow = MutableStateFlow<MorningRecap?>(null)
 
     private val _healthState = MutableStateFlow(PermissionHealthState())
     val healthState: StateFlow<PermissionHealthState> = _healthState.asStateFlow()
@@ -142,9 +168,24 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
         lockEngine.preferencesFlow,
         db.studyTaskDao().observeAllTasks(),
         db.focusSessionDao().observeRecentSessions(),
+        db.importantQuestionDao().observeAllQuestions(),
+        _dayReportState,
+        morningRecapFlow,
         tickerFlow,
         usageRefreshTick
-    ) { prefs, tasks, sessions, now, _ ->
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val prefs = values[0] as com.shivansh.focusshield.data.local.FocusShieldPreferences
+        @Suppress("UNCHECKED_CAST")
+        val tasks = values[1] as List<StudyTaskEntity>
+        @Suppress("UNCHECKED_CAST")
+        val sessions = values[2] as List<FocusSessionEntity>
+        @Suppress("UNCHECKED_CAST")
+        val questions = values[3] as List<ImportantQuestionEntity>
+        val report = values[4] as DayReportUiState
+        val recap = values[5] as MorningRecap?
+        val now = values[6] as Long
+
         val remaining = prefs.remainingMillis(now)
         val isActive = remaining > 0L
         val progress = if (isActive && prefs.plannedDurationSec > 0) {
@@ -158,15 +199,31 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
             else -> SproutMood.IDLE
         }
 
-        val growth = lockEngine.computePlantGrowth(sessions)
+        val growth = lockEngine.computePlantGrowth(sessions, prefs)
+        val scrollMins = report.usageSummary.totalScrollingMinutes
+        val studyMins = growth.todayStudyMinutes
+        val balanceRatio = if (studyMins + scrollMins == 0) {
+            1f
+        } else {
+            (studyMins.toFloat() / (studyMins + scrollMins).toFloat()).coerceIn(0.08f, 1f)
+        }
+
+        val quickCard = questions.firstOrNull { it.isStarred } ?: questions.firstOrNull()
 
         HomeUiState(
             isLockActive = isActive,
+            activeBeastMode = prefs.activeBeastMode,
+            beastModeSelected = prefs.beastModeDefaultToggle,
             remainingMillis = remaining,
             lockProgress = progress,
+            focusVsScrollRatio = balanceRatio,
             sproutMood = mood,
             plantGrowth = growth,
             reelsTodayCount = prefs.effectiveReelsToday(),
+            urgesResistedToday = prefs.effectiveUrgesResistedToday(),
+            todayScrollMinutes = scrollMins,
+            quickRecallQuestion = quickCard,
+            morningRecap = recap,
             tasks = tasks,
             allowedSingleAppName = prefs.allowedSingleAppName,
             isShieldHealthy = ScrollGuardAccessibilityService.isServiceEnabled(app) && Settings.canDrawOverlays(app)
@@ -187,11 +244,24 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
     val shieldSetupState: StateFlow<ShieldSetupUiState> = combine(
         installedAppsFlow,
         db.monitoredAppDao().observeAllApps(),
+        db.scheduledWindowDao().observeAllWindows(),
         lockEngine.preferencesFlow,
         setupSearchFlow,
         loadingAppsFlow
-    ) { installed, monitoredList, prefs, query, loading ->
-        val monitoredSet = monitoredList.filter { it.isMonitored }.map { it.packageName }.toSet()
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val installed = values[0] as List<InstalledAppMeta>
+        @Suppress("UNCHECKED_CAST")
+        val monitoredList = values[1] as List<MonitoredAppEntity>
+        @Suppress("UNCHECKED_CAST")
+        val windows = values[2] as List<ScheduledWindowEntity>
+        val prefs = values[3] as com.shivansh.focusshield.data.local.FocusShieldPreferences
+        val query = values[4] as String
+        val loading = values[5] as Boolean
+
+        val todayKey = LocalDate.now().toEpochDay()
+        val ruleByPkg = monitoredList.associateBy { it.packageName }
+
         val choices = installed
             .filter {
                 query.isBlank() ||
@@ -199,12 +269,16 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
                     it.packageName.contains(query, ignoreCase = true)
             }
             .map { meta ->
+                val rule = ruleByPkg[meta.packageName]
                 InstalledAppChoice(
                     packageName = meta.packageName,
                     appName = meta.appName,
                     isScrollingApp = meta.isScrollingApp,
                     isSelectedSingleApp = meta.packageName == prefs.allowedSingleAppPackage,
-                    isMonitoredForScrolling = meta.packageName in monitoredSet,
+                    isMonitoredForScrolling = rule?.isMonitored == true,
+                    dailyMinuteCap = rule?.dailyMinuteCap ?: 30,
+                    dailyOpenCap = rule?.dailyOpenCap ?: 6,
+                    opensToday = rule?.effectiveOpensToday(todayKey) ?: 0,
                     iconBitmap = meta.iconBitmap
                 )
             }
@@ -220,6 +294,15 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
             allowedSingleAppPackage = prefs.allowedSingleAppPackage,
             allowedSingleAppName = prefs.allowedSingleAppName,
             requireQuestionsToUnlockEarly = prefs.requireQuestionsToUnlockEarly,
+            shortFormDetectorEnabled = prefs.shortFormDetectorEnabled,
+            mindfulPauseEnabled = prefs.mindfulPauseEnabled,
+            continuousScrollThresholdSec = prefs.continuousScrollThresholdSec,
+            scheduledWindows = windows,
+            accountabilityEnabled = prefs.accountabilityEnabled,
+            accountabilityUserName = prefs.accountabilityUserName,
+            accountabilityPartnerName = prefs.accountabilityPartnerName,
+            accountabilityPartnerPhone = prefs.accountabilityPartnerPhone,
+            accountabilityDailyScrollLimitMin = prefs.accountabilityDailyScrollLimitMin,
             isLoadingApps = loading
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), ShieldSetupUiState())
@@ -242,7 +325,8 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
             usageAccessGranted = UsageStatsTracker.hasUsageAccess(app),
             notificationsGranted = notifGranted,
             exactAlarmsGranted = app.container.alarmScheduler.canScheduleExactAlarms(),
-            batteryUnrestricted = powerMgr?.isIgnoringBatteryOptimizations(app.packageName) == true
+            batteryUnrestricted = powerMgr?.isIgnoringBatteryOptimizations(app.packageName) == true,
+            smsGranted = AccountabilitySmsHelper.hasSmsPermission(app)
         )
         usageRefreshTick.value += 1
         refreshDayReport()
@@ -252,12 +336,20 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch(Dispatchers.IO) {
             val monitored = db.monitoredAppDao().getMonitoredApps().map { it.packageName }.toSet()
             val usage = UsageStatsTracker.collectTodayUsage(app, monitored)
+            if (usage.hasUsagePermission) {
+                lockEngine.syncTodayScrollAndCheckAccountability(usage.totalScrollingMinutes)
+            }
             val verdict = lockEngine.computeTodayVerdict(usage.totalScrollingMinutes)
             val sessions = db.focusSessionDao().getSessionsSince(
                 System.currentTimeMillis() - TimeUnit.DAYS.toMillis(30)
             )
-            val growth = lockEngine.computePlantGrowth(sessions)
+            val todayKey = LocalDate.now().toEpochDay()
+            val weeklyStats = db.dailyStatDao().getStatsSince(todayKey - 6L)
+            val todayStat = weeklyStats.firstOrNull { it.dayEpochKey == todayKey }
             val prefs = lockEngine.getSnapshot()
+            val growth = lockEngine.computePlantGrowth(sessions, prefs)
+            morningRecapFlow.value = lockEngine.buildMorningRecapIfAvailable()
+
             val mood = when {
                 prefs.isLockActive() -> SproutMood.FOCUSING
                 prefs.lastSessionBrokenEarly -> SproutMood.SLEEPY
@@ -268,6 +360,8 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
                 verdict = verdict,
                 plantGrowth = growth,
                 usageSummary = usage,
+                weeklyStats = weeklyStats,
+                todayHourlyUrges = todayStat?.hourlyUrgesList() ?: List(24) { 0 },
                 recentSessions = sessions,
                 sproutMood = mood
             )
@@ -278,14 +372,45 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch { prefsManager.setOnboardingDismissed(true) }
     }
 
-    fun start12MinLock(task: StudyTaskEntity? = null) {
+    fun setBeastModeToggle(enabled: Boolean) {
+        viewModelScope.launch { prefsManager.setBeastModeDefaultToggle(enabled) }
+    }
+
+    fun startPresentSession(
+        durationMinutes: Int = 25,
+        beastMode: Boolean = false,
+        task: StudyTaskEntity? = null
+    ) {
+        val mode = when {
+            beastMode -> FocusSessionEntity.MODE_BEAST
+            durationMinutes == 12 -> FocusSessionEntity.MODE_LOCK_12M
+            else -> FocusSessionEntity.MODE_PRESENT
+        }
         FocusLockForegroundService.startLock(
             context = app,
             triggerSource = "MANUAL",
+            durationSec = durationMinutes * 60,
+            sessionMode = mode,
+            beastMode = beastMode,
             explicitTaskId = task?.id,
-            explicitTaskTitle = task?.let { "${it.category}: ${it.title}" },
-            showOverlayImmediately = false
+            explicitTaskTitle = task?.let { "${it.category}: ${it.title}" } ?: "${durationMinutes}m Present Session",
+            showOverlayImmediately = beastMode
         )
+    }
+
+    fun startQuickPresetReminder(minutes: Int) {
+        addQuickTask(
+            title = "$minutes-minute study check-in",
+            category = StudyTaskEntity.CATEGORY_REMINDER,
+            quickMinutesFromNow = minutes
+        )
+    }
+
+    fun dismissMorningRecap() {
+        viewModelScope.launch {
+            prefsManager.dismissMorningRecapToday()
+            morningRecapFlow.value = null
+        }
     }
 
     // Tasks & Quick 5-15m Reminders
@@ -330,7 +455,7 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch { lockEngine.deleteTask(task) }
     }
 
-    // Important Questions Vault
+    // Active Recall Vault
     fun setRecallFilter(category: String) {
         recallCategoryFlow.value = category
     }
@@ -368,12 +493,35 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun markQuestionReviewed(item: ImportantQuestionEntity) {
+    fun markQuestionGotIt(item: ImportantQuestionEntity) {
         viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val nextIntervalDays = when (item.masteredCount) {
+                0 -> 1L
+                1 -> 3L
+                else -> 7L
+            }
             db.importantQuestionDao().updateQuestion(
                 item.copy(
                     timesReviewed = item.timesReviewed + 1,
-                    lastReviewedEpochMillis = System.currentTimeMillis()
+                    masteredCount = item.masteredCount + 1,
+                    lastReviewedEpochMillis = now,
+                    nextReviewEpochMillis = now + TimeUnit.DAYS.toMillis(nextIntervalDays)
+                )
+            )
+            prefsManager.addFocusXpAndStreak(xpDelta = 5, healthDelta = 2, countsForStreak = false)
+        }
+    }
+
+    fun markQuestionReviewAgain(item: ImportantQuestionEntity) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            db.importantQuestionDao().updateQuestion(
+                item.copy(
+                    timesReviewed = item.timesReviewed + 1,
+                    masteredCount = 0,
+                    lastReviewedEpochMillis = now,
+                    nextReviewEpochMillis = now
                 )
             )
         }
@@ -383,7 +531,7 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch { db.importantQuestionDao().deleteQuestion(item) }
     }
 
-    // Shield Setup: Strictly 1 Allowed Non-Scrolling App + Monitored Scrolling Apps
+    // Shield Rules & Friction Settings
     fun updateSetupSearch(query: String) {
         setupSearchFlow.value = query
     }
@@ -401,18 +549,93 @@ class FocusShieldViewModel(application: Application) : AndroidViewModel(applicat
 
     fun toggleMonitoredApp(choice: InstalledAppChoice, monitored: Boolean) {
         viewModelScope.launch {
+            val existing = db.monitoredAppDao().getAppByPackage(choice.packageName)
             db.monitoredAppDao().upsertApp(
-                MonitoredAppEntity(
-                    packageName = choice.packageName,
-                    appName = choice.appName,
-                    isMonitored = monitored
-                )
+                (existing ?: MonitoredAppEntity(packageName = choice.packageName, appName = choice.appName))
+                    .copy(appName = choice.appName, isMonitored = monitored)
+            )
+        }
+    }
+
+    fun updateAppCaps(packageName: String, appName: String, minuteCap: Int, openCap: Int) {
+        viewModelScope.launch {
+            val existing = db.monitoredAppDao().getAppByPackage(packageName)
+            db.monitoredAppDao().upsertApp(
+                (existing ?: MonitoredAppEntity(packageName = packageName, appName = appName, isMonitored = true))
+                    .copy(
+                        appName = appName,
+                        isMonitored = true,
+                        dailyMinuteCap = minuteCap.coerceIn(0, 240),
+                        dailyOpenCap = openCap.coerceIn(0, 50)
+                    )
             )
         }
     }
 
     fun setRequireQuestionsUnlock(required: Boolean) {
         viewModelScope.launch { prefsManager.setRequireQuestionsToUnlockEarly(required) }
+    }
+
+    fun setShortFormDetectorEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsManager.setShortFormDetectorEnabled(enabled) }
+    }
+
+    fun setMindfulPauseEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsManager.setMindfulPauseEnabled(enabled) }
+    }
+
+    fun setContinuousScrollThresholdSec(seconds: Int) {
+        viewModelScope.launch { prefsManager.setContinuousScrollThresholdSec(seconds) }
+    }
+
+    fun toggleScheduledWindow(window: ScheduledWindowEntity) {
+        viewModelScope.launch {
+            db.scheduledWindowDao().upsertWindow(window.copy(isEnabled = !window.isEnabled))
+        }
+    }
+
+    fun saveScheduledWindow(
+        label: String,
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int,
+        strictBeastMode: Boolean
+    ) {
+        if (label.isBlank()) return
+        viewModelScope.launch {
+            db.scheduledWindowDao().upsertWindow(
+                ScheduledWindowEntity(
+                    label = label.trim(),
+                    startMinutesOfDay = (startHour * 60 + startMinute).coerceIn(0, 1439),
+                    endMinutesOfDay = (endHour * 60 + endMinute).coerceIn(0, 1439),
+                    isEnabled = true,
+                    strictBeastMode = strictBeastMode
+                )
+            )
+        }
+    }
+
+    fun deleteScheduledWindow(window: ScheduledWindowEntity) {
+        viewModelScope.launch { db.scheduledWindowDao().deleteWindow(window) }
+    }
+
+    fun saveAccountabilityConfig(
+        enabled: Boolean,
+        userName: String,
+        partnerName: String,
+        partnerPhone: String,
+        dailyScrollLimitMin: Int
+    ) {
+        viewModelScope.launch {
+            prefsManager.setAccountabilityConfig(
+                enabled = enabled,
+                userName = userName,
+                partnerName = partnerName,
+                partnerPhone = partnerPhone,
+                dailyScrollLimitMin = dailyScrollLimitMin
+            )
+        }
     }
 
     private fun loadInstalledApps() {

@@ -18,8 +18,9 @@ val FocusShieldTypography = Typography(
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp
+        fontSize = 23.sp,
+        lineHeight = 29.sp,
+        letterSpacing = (-0.2).sp
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -47,4 +48,12 @@ val FocusShieldTypography = Typography(
         letterSpacing = 0.3.sp,
         fontFeatureSettings = "tnum"
     )
+)
+
+val TabularMetricStyle = TextStyle(
+    fontFamily = FontFamily.Monospace,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 20.sp,
+    lineHeight = 24.sp,
+    fontFeatureSettings = "tnum"
 )

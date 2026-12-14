@@ -1,7 +1,8 @@
 package com.shivansh.focusshield.ui.components
 
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,30 +20,41 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.shivansh.focusshield.service.FocusLockForegroundService
-import com.shivansh.focusshield.ui.theme.MutedSkyBlue
-import com.shivansh.focusshield.ui.theme.SoftSageDim
-import com.shivansh.focusshield.ui.theme.SoftSageGreen
+import com.shivansh.focusshield.ui.theme.AlabasterText
+import com.shivansh.focusshield.ui.theme.CalmSageDim
+import com.shivansh.focusshield.ui.theme.CalmSageGreen
+import com.shivansh.focusshield.ui.theme.MutedCoolGray
 import com.shivansh.focusshield.ui.theme.SubtleBorder
-import com.shivansh.focusshield.ui.theme.TextPrimary
-import com.shivansh.focusshield.ui.theme.TextSecondary
-import com.shivansh.focusshield.ui.theme.WarmCoral
-import com.shivansh.focusshield.ui.theme.WarmCoralDim
+import com.shivansh.focusshield.ui.theme.WarmSandAmber
+import com.shivansh.focusshield.ui.theme.WarmSandDim
 
+/**
+ * Dual-purpose Hero Ring:
+ * - Idle: Focus vs Scroll Daily Balance Ring (Calm Sage vs Warm Sand).
+ * - Active Session: Tabular MM:SS countdown arc for Present Session / Beast Mode / Lock.
+ */
 @Composable
 fun CountdownRing(
     isLockActive: Boolean,
     remainingMillis: Long,
     progress: Float,
+    idleDurationLabel: String = "25:00",
+    focusVsScrollRatio: Float = 1f,
+    beastModeActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val animatedProgress by animateFloatAsState(
-        targetValue = if (isLockActive) progress.coerceIn(0f, 1f) else 1f,
-        animationSpec = tween(durationMillis = 400),
+    val animatedSweep by animateFloatAsState(
+        targetValue = if (isLockActive) progress.coerceIn(0f, 1f) else focusVsScrollRatio.coerceIn(0.12f, 1f),
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
         label = "ring_progress"
     )
 
-    val trackColor = if (isLockActive) WarmCoralDim else SoftSageDim
-    val arcColor = if (isLockActive) WarmCoral else SoftSageGreen
+    val trackColor = if (isLockActive) WarmSandDim else CalmSageDim
+    val arcColor = when {
+        isLockActive && beastModeActive -> WarmSandAmber
+        isLockActive -> CalmSageGreen
+        else -> CalmSageGreen
+    }
 
     Box(
         modifier = modifier.size(188.dp),
@@ -54,6 +66,7 @@ fun CountdownRing(
             val arcSize = Size(size.width - stroke, size.height - stroke)
             val topLeft = Offset(inset, inset)
 
+            // Base border track
             drawArc(
                 color = SubtleBorder,
                 startAngle = 0f,
@@ -63,8 +76,9 @@ fun CountdownRing(
                 size = arcSize,
                 style = Stroke(width = stroke)
             )
+            // Secondary scroll portion when idle or warm track when locked
             drawArc(
-                color = trackColor,
+                color = if (!isLockActive && focusVsScrollRatio < 0.99f) WarmSandAmber.copy(alpha = 0.55f) else trackColor,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -72,10 +86,11 @@ fun CountdownRing(
                 size = arcSize,
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
+            // Primary focus progress / focus balance share
             drawArc(
                 color = arcColor,
                 startAngle = -90f,
-                sweepAngle = 360f * animatedProgress,
+                sweepAngle = 360f * animatedSweep,
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
@@ -88,19 +103,23 @@ fun CountdownRing(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = if (isLockActive) "LOCK ACTIVE" else "READY",
+                text = when {
+                    isLockActive && beastModeActive -> "BEAST LOCK ACTIVE"
+                    isLockActive -> "SANCTUARY LOCKED"
+                    else -> "FOCUS BALANCE"
+                },
                 style = MaterialTheme.typography.labelMedium,
-                color = if (isLockActive) WarmCoral else MutedSkyBlue
+                color = if (isLockActive) WarmSandAmber else CalmSageGreen
             )
             Text(
-                text = if (isLockActive) FocusLockForegroundService.formatMillis(remainingMillis) else "12:00",
+                text = if (isLockActive) FocusLockForegroundService.formatMillis(remainingMillis) else idleDurationLabel,
                 style = MaterialTheme.typography.displayLarge,
-                color = if (isLockActive) WarmCoral else TextPrimary
+                color = if (isLockActive) WarmSandAmber else AlabasterText
             )
             Text(
-                text = if (isLockActive) "Calls + 1 app allowed" else "Calm shield armed",
+                text = if (isLockActive) "Phone calls stay unlocked" else "Calls + 1 study tool ready",
                 style = MaterialTheme.typography.labelMedium,
-                color = TextSecondary
+                color = MutedCoolGray
             )
         }
     }

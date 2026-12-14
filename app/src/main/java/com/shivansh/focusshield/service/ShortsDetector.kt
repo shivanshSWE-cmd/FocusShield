@@ -4,8 +4,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 /**
  * Inspects rootInActiveWindow with bounded BFS to verify whether the user is
- * actively inside a short-form vertical feed (Reels / Shorts), leaving normal
- * long-form YouTube videos, YouTube Search, and Instagram DMs uninterrupted.
+ * actively inside a short-form vertical feed (Instagram Reels, YouTube Shorts,
+ * TikTok, Snapchat Spotlight), leaving normal long-form YouTube videos,
+ * YouTube Search, and Instagram DMs uninterrupted.
  */
 object ShortsDetector {
 
@@ -38,15 +39,29 @@ object ShortsDetector {
         "thread_fragment"
     )
 
+    private val SNAPCHAT_SPOTLIGHT_IDS = listOf(
+        "spotlight",
+        "opera_view",
+        "story_player_view"
+    )
+
+    private val SNAPCHAT_CHAT_SAFE_IDS = listOf(
+        "chat_message",
+        "chat_input",
+        "feed_list"
+    )
+
     fun isShortFormFeedActive(packageName: String, root: AccessibilityNodeInfo?): Boolean {
         if (root == null) return false
         val isYouTube = packageName.contains("youtube", ignoreCase = true)
         val isInstagram = packageName.contains("instagram", ignoreCase = true)
         val isTikTok = packageName.contains("musically", ignoreCase = true) ||
-            packageName.contains("trill", ignoreCase = true)
+            packageName.contains("trill", ignoreCase = true) ||
+            packageName.contains("tiktok", ignoreCase = true)
+        val isSnapchat = packageName.contains("snapchat", ignoreCase = true)
 
         if (isTikTok) return true
-        if (!isYouTube && !isInstagram) return false
+        if (!isYouTube && !isInstagram && !isSnapchat) return false
 
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
         queue.add(root to 0)
@@ -83,6 +98,17 @@ object ShortsDetector {
                 }
                 if (node.isSelected &&
                     (desc.equals("Reels", ignoreCase = true) || text.equals("Reels", ignoreCase = true))
+                ) {
+                    return true
+                }
+            }
+
+            if (isSnapchat) {
+                if (SNAPCHAT_CHAT_SAFE_IDS.any { viewId.contains(it) }) {
+                    return false
+                }
+                if (SNAPCHAT_SPOTLIGHT_IDS.any { viewId.contains(it) } ||
+                    (node.isSelected && (desc.contains("Spotlight", true) || text.contains("Spotlight", true)))
                 ) {
                     return true
                 }

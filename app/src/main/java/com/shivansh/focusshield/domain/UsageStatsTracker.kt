@@ -121,6 +121,38 @@ object UsageStatsTracker {
         )
     }
 
+    fun getAppUsedMinutesToday(context: Context, targetPackage: String): Int {
+        if (!hasUsageAccess(context)) return 0
+        val usm = context.getSystemService(UsageStatsManager::class.java) ?: return 0
+        val now = System.currentTimeMillis()
+        val startOfDay = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val events = usm.queryEvents(startOfDay, now)
+        val event = UsageEvents.Event()
+        var started: Long? = null
+        var totalMs = 0L
+
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            if (event.packageName != targetPackage) continue
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> if (started == null) started = event.timeStamp
+                UsageEvents.Event.ACTIVITY_PAUSED,
+                UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    val s = started
+                    if (s != null && event.timeStamp >= s) {
+                        totalMs += (event.timeStamp - s).coerceAtMost(4L * 3600L * 1000L)
+                    }
+                    started = null
+                }
+            }
+        }
+        val activeStart = started
+        if (activeStart != null && now > activeStart) {
+            totalMs += (now - activeStart).coerceAtMost(2L * 3600L * 1000L)
+        }
+        return (totalMs / 60_000L).toInt()
+    }
+
     private fun isIgnoredSystemPackage(pkg: String): Boolean =
         pkg == "com.android.systemui" ||
             pkg.contains("launcher", ignoreCase = true) ||

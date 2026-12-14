@@ -31,18 +31,18 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.shivansh.focusshield.ui.theme.CalmSageGreen
 import com.shivansh.focusshield.ui.theme.FocusShieldIcons
 import com.shivansh.focusshield.ui.theme.FocusShieldTheme
-import com.shivansh.focusshield.ui.theme.MutedSkyBlue
-import com.shivansh.focusshield.ui.theme.SoftSageGreen
-import com.shivansh.focusshield.ui.theme.TextSecondary
-import com.shivansh.focusshield.ui.theme.WarmCoral
-import com.shivansh.focusshield.ui.theme.WarmSlate
+import com.shivansh.focusshield.ui.theme.MutedCoolGray
+import com.shivansh.focusshield.ui.theme.WarmSandAmber
+import com.shivansh.focusshield.ui.theme.WarmSlateSurface
+import java.util.Locale
 
 /**
- * BrainPill-style subtle, non-touchable live Reels/Shorts counter pill displayed via
- * TYPE_ACCESSIBILITY_OVERLAY only while actively viewing Reels or Shorts.
- * Never blocks swiping or taps, and disappears immediately on exit.
+ * Hard Stopping Cue HUD: Sleek non-intrusive top-edge floating pill shown during active
+ * short-form feed scrolling. Gently shifts from Calm Sage Green (#7FB069) to Warm Sand
+ * Amber (#D4A373) — never harsh red — displaying elapsed scroll duration + daily total.
  */
 class ReelsCounterOverlay(private val context: Context) : LifecycleOwner, SavedStateRegistryOwner {
 
@@ -59,11 +59,18 @@ class ReelsCounterOverlay(private val context: Context) : LifecycleOwner, SavedS
     private var sessionSwipesState by mutableIntStateOf(0)
     private var sessionSecondsState by mutableIntStateOf(0)
     private var dailyReelsState by mutableIntStateOf(0)
+    private var thresholdSecondsState by mutableIntStateOf(90)
 
-    fun updateAndShow(sessionSwipes: Int, sessionSeconds: Int, dailyReels: Int) {
+    fun updateAndShow(
+        sessionSwipes: Int,
+        sessionSeconds: Int,
+        dailyReels: Int,
+        thresholdSeconds: Int = 90
+    ) {
         sessionSwipesState = sessionSwipes
         sessionSecondsState = sessionSeconds
         dailyReelsState = dailyReels
+        thresholdSecondsState = thresholdSeconds
 
         if (container?.isAttachedToWindow == true) return
 
@@ -84,20 +91,23 @@ class ReelsCounterOverlay(private val context: Context) : LifecycleOwner, SavedS
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 FocusShieldTheme {
-                    val accent = when {
-                        sessionSwipesState >= 7 || sessionSecondsState >= 70 -> WarmCoral
-                        sessionSwipesState >= 5 || sessionSecondsState >= 45 -> MutedSkyBlue
-                        else -> SoftSageGreen
-                    }
+                    val shiftWarning = sessionSwipesState >= 5 ||
+                        sessionSecondsState >= (thresholdSecondsState / 2) ||
+                        sessionSecondsState >= 300
+                    val accent = if (shiftWarning) WarmSandAmber else CalmSageGreen
+                    val mins = sessionSecondsState / 60
+                    val secs = sessionSecondsState % 60
+                    val durationFormatted = String.format(Locale.US, "%02dm %02ds", mins, secs)
+
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = WarmSlate.copy(alpha = 0.92f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f))
+                        color = WarmSlateSurface.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Icon(
                                 imageVector = FocusShieldIcons.SproutLeaf,
@@ -106,14 +116,14 @@ class ReelsCounterOverlay(private val context: Context) : LifecycleOwner, SavedS
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = "${sessionSwipesState}/8 Reels • ${sessionSecondsState}s",
+                                text = "Scrolling: $durationFormatted • ${sessionSwipesState}/8",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = accent
                             )
                             Text(
                                 text = "(${dailyReelsState} today)",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = TextSecondary
+                                color = MutedCoolGray
                             )
                         }
                     }
@@ -131,9 +141,8 @@ class ReelsCounterOverlay(private val context: Context) : LifecycleOwner, SavedS
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 24
-            y = 116
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = 104
         }
 
         runCatching {
@@ -143,10 +152,12 @@ class ReelsCounterOverlay(private val context: Context) : LifecycleOwner, SavedS
     }
 
     fun hide() {
-        val view = container ?: return
+        val v = container
         container = null
-        runCatching {
-            if (view.isAttachedToWindow) windowManager.removeViewImmediate(view)
+        if (v != null) {
+            runCatching {
+                if (v.isAttachedToWindow) windowManager.removeViewImmediate(v)
+            }
         }
         if (lifecycleInit) {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)

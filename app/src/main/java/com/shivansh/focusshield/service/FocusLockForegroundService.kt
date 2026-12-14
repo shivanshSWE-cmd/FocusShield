@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import com.shivansh.focusshield.FocusShieldApp
 import com.shivansh.focusshield.MainActivity
 import com.shivansh.focusshield.alarm.NotificationHelper
+import com.shivansh.focusshield.data.local.FocusSessionEntity
 import com.shivansh.focusshield.data.local.FocusShieldPreferences
 import com.shivansh.focusshield.data.local.PreferencesManager
 import com.shivansh.focusshield.ui.screens.LockOverlayActivity
@@ -63,6 +64,15 @@ class FocusLockForegroundService : Service() {
             },
             onEmergencyUnlock = {
                 performEmergencyUnlock()
+            },
+            onRecallMastered = {
+                serviceScope.launch {
+                    app.container.preferencesManager.addFocusXpAndStreak(
+                        xpDelta = 5,
+                        healthDelta = 2,
+                        countsForStreak = false
+                    )
+                }
             }
         )
     }
@@ -74,12 +84,17 @@ class FocusLockForegroundService : Service() {
         if (tickerJob?.isActive != true &&
             (action == ACTION_START_LOCK || action == ACTION_RESUME_OR_CHECK || action == ACTION_SHOW_FULL_OVERLAY)
         ) {
-            startForegroundWithNotification("12:00", "Staying rooted.")
+            startForegroundWithNotification("12:00", "Sanctuary active.")
         }
 
         when (action) {
             ACTION_START_LOCK -> {
                 val source = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: "MANUAL"
+                val durationSec = intent?.getIntExtra(EXTRA_DURATION_SEC, PreferencesManager.LOCK_DURATION_SEC)
+                    ?: PreferencesManager.LOCK_DURATION_SEC
+                val sessionMode = intent?.getStringExtra(EXTRA_SESSION_MODE)
+                    ?: FocusSessionEntity.MODE_LOCK_12M
+                val beastMode = intent?.getBooleanExtra(EXTRA_BEAST_MODE, false) ?: false
                 val taskId = intent?.getLongExtra(EXTRA_TASK_ID, 0L) ?: 0L
                 val taskTitle = intent?.getStringExtra(EXTRA_TASK_TITLE)
                 val showOverlay = intent?.getBooleanExtra(EXTRA_SHOW_OVERLAY, false) ?: false
@@ -87,7 +102,9 @@ class FocusLockForegroundService : Service() {
                 serviceScope.launch {
                     app.container.lockEngine.startLock(
                         triggerSource = source,
-                        durationSec = PreferencesManager.LOCK_DURATION_SEC,
+                        durationSec = durationSec.coerceIn(60, 180 * 60),
+                        sessionMode = sessionMode,
+                        beastMode = beastMode,
                         explicitTaskId = taskId.takeIf { it > 0L },
                         explicitTaskTitle = taskTitle
                     )
@@ -187,11 +204,23 @@ class FocusLockForegroundService : Service() {
     private suspend fun syncOverlay(prefs: FocusShieldPreferences) {
         val app = applicationContext as FocusShieldApp
         val questions = app.container.database.importantQuestionDao().getChallengeQuestions(6)
+        val stage = when {
+            prefs.focusXpTotal >= 1400 -> 4
+            prefs.focusXpTotal >= 700 -> 3
+            prefs.focusXpTotal >= 300 -> 2
+            prefs.focusXpTotal >= 100 || prefs.streakDays >= 1 -> 1
+            else -> 0
+        }
         overlayManager.updateState(
             remainingMillis = prefs.remainingMillis(),
             plannedDurationSec = prefs.plannedDurationSec,
             activeTaskTitle = prefs.activeTaskTitle,
             triggerSource = prefs.activeTriggerSource,
+            beastMode = prefs.activeBeastMode,
+            treeHealth = prefs.treeHealth,
+            streakDays = prefs.streakDays,
+            focusXpTotal = prefs.focusXpTotal,
+            growthStage = stage,
             allowedAppName = prefs.allowedSingleAppName,
             requireQuestionsUnlock = prefs.requireQuestionsToUnlockEarly,
             challengeQuestions = questions
@@ -201,6 +230,15 @@ class FocusLockForegroundService : Service() {
     private fun performEmergencyUnlock() {
         val app = applicationContext as FocusShieldApp
         serviceScope.launch {
+            val snapshot = app.container.lockEngine.getSnapshot()
+            if (snapshot.activeBeastMode) {
+                Toast.makeText(
+                    this@FocusLockForegroundService,
+                    "Beast Mode active — hold until 00:00",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@launch
+            }
             app.container.lockEngine.abortActiveLockEarly()
             overlayManager.hide()
             stopServiceCleanly()
@@ -245,6 +283,9 @@ class FocusLockForegroundService : Service() {
         private const val ACTION_EMERGENCY_UNLOCK = "com.shivansh.focusshield.ACTION_EMERGENCY_UNLOCK"
 
         private const val EXTRA_TRIGGER_SOURCE = "extra_trigger_source"
+        private const val EXTRA_DURATION_SEC = "extra_duration_sec"
+        private const val EXTRA_SESSION_MODE = "extra_session_mode"
+        private const val EXTRA_BEAST_MODE = "extra_beast_mode"
         private const val EXTRA_TASK_ID = "extra_task_id"
         private const val EXTRA_TASK_TITLE = "extra_task_title"
         private const val EXTRA_SHOW_OVERLAY = "extra_show_overlay"
@@ -252,6 +293,9 @@ class FocusLockForegroundService : Service() {
         fun startLock(
             context: Context,
             triggerSource: String,
+            durationSec: Int = PreferencesManager.LOCK_DURATION_SEC,
+            sessionMode: String = FocusSessionEntity.MODE_LOCK_12M,
+            beastMode: Boolean = false,
             explicitTaskId: Long? = null,
             explicitTaskTitle: String? = null,
             showOverlayImmediately: Boolean = false
@@ -259,6 +303,9 @@ class FocusLockForegroundService : Service() {
             val intent = Intent(context, FocusLockForegroundService::class.java).apply {
                 action = ACTION_START_LOCK
                 putExtra(EXTRA_TRIGGER_SOURCE, triggerSource)
+                putExtra(EXTRA_DURATION_SEC, durationSec)
+                putExtra(EXTRA_SESSION_MODE, sessionMode)
+                putExtra(EXTRA_BEAST_MODE, beastMode)
                 if (explicitTaskId != null) putExtra(EXTRA_TASK_ID, explicitTaskId)
                 putExtra(EXTRA_TASK_TITLE, explicitTaskTitle)
                 putExtra(EXTRA_SHOW_OVERLAY, showOverlayImmediately)
@@ -318,7 +365,9 @@ class FocusLockForegroundService : Service() {
 
         fun formatMillis(millis: Long): String {
             val sec = (millis / 1000L).coerceAtLeast(0L)
-            return String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L)
+            val m = sec / 60L
+            val s = sec % 60L
+            return String.format(Locale.US, "%02d:%02d", m, s)
         }
     }
 }

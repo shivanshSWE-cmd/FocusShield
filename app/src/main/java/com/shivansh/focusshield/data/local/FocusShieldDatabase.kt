@@ -12,9 +12,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         StudyTaskEntity::class,
         ImportantQuestionEntity::class,
         FocusSessionEntity::class,
-        MonitoredAppEntity::class
+        MonitoredAppEntity::class,
+        ScheduledWindowEntity::class,
+        DailyStatEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class FocusShieldDatabase : RoomDatabase() {
@@ -23,6 +25,8 @@ abstract class FocusShieldDatabase : RoomDatabase() {
     abstract fun importantQuestionDao(): ImportantQuestionDao
     abstract fun focusSessionDao(): FocusSessionDao
     abstract fun monitoredAppDao(): MonitoredAppDao
+    abstract fun scheduledWindowDao(): ScheduledWindowDao
+    abstract fun dailyStatDao(): DailyStatDao
 
     companion object {
         @Volatile
@@ -38,6 +42,68 @@ abstract class FocusShieldDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 rebuildV3TablesPreservingTasks(db, fromV1 = false)
             }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                applyV4SchemaUpgrade(db)
+            }
+        }
+
+        private val MIGRATION_1_4 = object : Migration(1, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                rebuildV3TablesPreservingTasks(db, fromV1 = true)
+                applyV4SchemaUpgrade(db)
+            }
+        }
+
+        private val MIGRATION_2_4 = object : Migration(2, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                rebuildV3TablesPreservingTasks(db, fromV1 = false)
+                applyV4SchemaUpgrade(db)
+            }
+        }
+
+        private fun applyV4SchemaUpgrade(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `monitored_apps` ADD COLUMN `dailyMinuteCap` INTEGER NOT NULL DEFAULT 30")
+            db.execSQL("ALTER TABLE `monitored_apps` ADD COLUMN `dailyOpenCap` INTEGER NOT NULL DEFAULT 6")
+            db.execSQL("ALTER TABLE `monitored_apps` ADD COLUMN `opensToday` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `monitored_apps` ADD COLUMN `lastOpenDayKey` INTEGER NOT NULL DEFAULT 0")
+
+            db.execSQL("ALTER TABLE `focus_sessions` ADD COLUMN `sessionMode` TEXT NOT NULL DEFAULT 'LOCK_12M'")
+            db.execSQL("ALTER TABLE `focus_sessions` ADD COLUMN `xpEarned` INTEGER NOT NULL DEFAULT 0")
+
+            db.execSQL("ALTER TABLE `important_questions` ADD COLUMN `masteredCount` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `important_questions` ADD COLUMN `nextReviewEpochMillis` INTEGER NOT NULL DEFAULT 0")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `scheduled_windows` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `label` TEXT NOT NULL,
+                    `startMinutesOfDay` INTEGER NOT NULL,
+                    `endMinutesOfDay` INTEGER NOT NULL,
+                    `isEnabled` INTEGER NOT NULL,
+                    `strictBeastMode` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `daily_stats` (
+                    `dayEpochKey` INTEGER PRIMARY KEY NOT NULL,
+                    `focusMinutes` INTEGER NOT NULL,
+                    `doomscrollMinutes` INTEGER NOT NULL,
+                    `reelsOpened` INTEGER NOT NULL,
+                    `urgesResisted` INTEGER NOT NULL,
+                    `xpEarned` INTEGER NOT NULL,
+                    `treeHealth` INTEGER NOT NULL,
+                    `hourlyUrgesCsv` TEXT NOT NULL,
+                    `morningRecapShown` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
         }
 
         private fun rebuildV3TablesPreservingTasks(db: SupportSQLiteDatabase, fromV1: Boolean) {
@@ -140,7 +206,7 @@ abstract class FocusShieldDatabase : RoomDatabase() {
                     FocusShieldDatabase::class.java,
                     "focus_shield.db"
                 )
-                    .addMigrations(MIGRATION_1_3, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_3, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_1_4, MIGRATION_2_4)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

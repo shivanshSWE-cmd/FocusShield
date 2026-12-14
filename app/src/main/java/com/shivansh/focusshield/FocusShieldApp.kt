@@ -44,6 +44,7 @@ class AppContainer(app: Application) {
     val preferencesManager: PreferencesManager = PreferencesManager(app)
     val alarmScheduler: StudyAlarmScheduler = StudyAlarmScheduler(app)
     val lockEngine: LockEngine = LockEngine(
+        context = app,
         database = database,
         preferencesManager = preferencesManager,
         alarmScheduler = alarmScheduler
